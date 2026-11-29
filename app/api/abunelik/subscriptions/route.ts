@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { isAbunelikEnabled, resolveVerifiedPhone } from "@/lib/abunelik/session";
 import { formatAzPhone } from "@/lib/abunelik/phone";
 import { fetchCrmSubscriptions } from "@/lib/crmRenewals";
+import { applySiteCharges } from "@/lib/abunelik/paymentHistory";
 import { consumeRateLimit } from "@/lib/rateLimit";
 
 export const runtime = "nodejs";
@@ -29,7 +30,7 @@ export async function GET() {
 
   const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
   try {
-    const [crm, renewals] = await Promise.all([
+    const [crm, renewals, siteCharges] = await Promise.all([
       fetchCrmSubscriptions(phone.e164),
       prisma.crmRenewalOrder.findMany({
         where: { phone: phone.e164, createdAt: { gte: since } },
@@ -49,13 +50,20 @@ export async function GET() {
           createdAt: true,
         },
       }),
+      // Kartdakı ödəniş tarixçəsi: CRM saytdan edilən yeniləməni haqqsız saxlayır — kartdan tutulanla əvəz olunur.
+      prisma.crmRenewalOrder.findMany({
+        where: { phone: phone.e164, status: "SUCCESS" },
+        orderBy: { createdAt: "desc" },
+        take: 200,
+        select: { ref: true, createdAt: true, chargedAznCents: true },
+      }),
     ]);
     return NextResponse.json(
       {
         phone: formatAzPhone(phone.e164),
         customerName: crm.customerName,
         firstName: crm.firstName,
-        items: crm.items,
+        items: applySiteCharges(crm.items, siteCharges),
         renewals,
       },
       { headers: { "Cache-Control": "no-store" } },

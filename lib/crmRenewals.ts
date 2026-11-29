@@ -26,6 +26,11 @@ export type CrmSubscriptionItem = {
   endDate: string | null;
   daysLeft: number | null;
   credentials: { email?: string; password?: string; profile?: string; pin?: string; plan?: string } | null;
+  /** Yalnız ortaq (slot) hesab: şifrənin son dəyişməsi + son 3 ayın dəyişiklikləri səbəbi ilə (köhnə CRM-də yoxdur). */
+  passwordInfo?: { lastChangedAt: string | null; changes: { at: string; reason: string }[] } | null;
+  /** CRM-də qeydə alınmış ödənişlər, yenidən köhnəyə (ən çox 12; köhnə CRM-də yoxdur). Saytdan edilənləri
+   *  /api/abunelik/subscriptions kartdan tutulan məbləğlə əvəz edir (lib/abunelik/paymentHistory.ts). */
+  payments?: { paidAt: string; amountAzn: number; months: number | null }[];
   renewal: { mode: "INSTANT" | "ASYNC" | "MANUAL"; options: CrmRenewalOption[] } | null;
   blockedReason: string | null;
 };

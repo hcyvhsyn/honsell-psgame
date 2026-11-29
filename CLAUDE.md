@@ -1186,6 +1186,13 @@ daxil olmuş istifadəçini profilə yönləndirir. Giriş səhifəsində "Whats
     bağlayanda həmin nömrənin İSTİFADƏ OLUNMAMIŞ telefon hesabı (əməliyyat/balans yoxdur) bloklanır, nömrəsi və
     bağı silinir (`retireUnusedCrmAccounts`). İstifadə olunmuş telefon hesabı qalır — real hesab üstün tutulur.
   - Placeholder e-poçtu HEÇ VAXT qeydiyyatdan əvvəl dəyişmə (müştərinin hesabını ələ keçirmə yolu olar).
+- **Ortaq hesab (SLOT) şifrəsi** kartda həmişə var + `passwordInfo` (CRM): "Şifrə son dəfə dəyişib" və son 3 ayın
+  dəyişiklikləri səbəbi ilə (`PasswordHistory`, AbunelikClient). Səbəb mətni CRM-dən hazır gəlir — burada tərcümə etmə.
+- **Ödəniş tarixçəsi** kartda (CRM `payments`, son 12): başlıqda "Son ödəniş: tarix · məbləğ", "Giriş məlumatları"nın
+  yanında açılan "Ödənişlər (N)" siyahısı (`PaymentHistory`). CRM saytdan edilən yeniləməni haqqsız saxlayır —
+  `/api/abunelik/subscriptions` onu `CrmRenewalOrder.chargedAznCents` (kartdan tutulan, 3% daxil) ilə əvəz edir və
+  "Saytdan" nişanı qoyur (`applySiteCharges`, [lib/abunelik/paymentHistory.ts](lib/abunelik/paymentHistory.ts)).
+  Uyğunlaşma `ref` + dəqiq an ilədir (CRM-ə `paidAt = createdAt` gedir) — `pushCrmRenewalToCrm`-da `paidAt`-ı dəyişmə.
 - **Ödəniş** = `Transaction` (`CHECKOUT_PAYMENT`, `metadata.flow = "crm-renewal"`). `/result` və reconcile
   `finalizeEpointCheckoutPayment` dispatcher-indən keçir — yeni axın əlavə edəndə yalnız orada qeyd et.
   Qiymət serverdə CRM-dən alınır (`quoteCrmRenewal`); klientin məbləği (haqqsız CRM qiyməti) yalnız `PRICE_CHANGED`

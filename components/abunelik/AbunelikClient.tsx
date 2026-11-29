@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { CalendarClock, Check, ChevronDown, Copy, Eye, EyeOff, KeyRound, Loader2, RefreshCw } from "lucide-react";
+import { CalendarClock, Check, ChevronDown, Copy, Eye, EyeOff, KeyRound, Loader2, Receipt, RefreshCw } from "lucide-react";
 import TurnstileWidget from "@/components/auth/TurnstileWidget";
 import { renewalCharge } from "@/lib/abunelik/charge";
 import { parseRenewRef } from "@/lib/abunelik/renewRef";
 import { CART_SERVICE_FEE_PCT } from "@/lib/cartServiceFee";
 import { DaysLeft, SubBrandIcon, subBrandOf, type DaysTone } from "@/components/profile/subscriptionUi";
+import type { SubscriptionPayment } from "@/lib/abunelik/paymentHistory";
 
 type Option = { months: number; priceAzn: number; newEndDate: string };
 type Item = {
@@ -20,9 +21,14 @@ type Item = {
   endDate: string | null;
   daysLeft: number | null;
   credentials: { email?: string; password?: string; profile?: string; pin?: string; plan?: string } | null;
+  /** Ortaq (slot) hesab: şifrənin son dəyişməsi + son 3 ayın dəyişiklikləri səbəbi ilə (CRM). */
+  passwordInfo?: PasswordInfo | null;
+  /** CRM-də qeydə alınmış ödənişlər, yenidən köhnəyə; saytdan edilənlər kartdan tutulan məbləğlədir (`viaSite`). */
+  payments?: SubscriptionPayment[];
   renewal: { mode: "INSTANT" | "ASYNC" | "MANUAL"; options: Option[] } | null;
   blockedReason: string | null;
 };
+type PasswordInfo = { lastChangedAt: string | null; changes: { at: string; reason: string }[] };
 type Renewal = {
   id: string;
   paymentTransactionId: string;
@@ -110,6 +116,69 @@ const BLOCKED_NOTE: Record<string, string> = {
   NOT_RENEWABLE: "Bu abunəliyi yeniləmək üçün bizə WhatsApp-da yaz.",
 };
 
+/**
+ * Ortaq hesabın şifrəsi nə vaxt və niyə dəyişib (CRM `passwordInfo`) — müştəri "şifrə niyə dəyişdi / köhnə şifrə
+ * işləmir" deyə yazmasın. Son 3 ay, yenidən köhnəyə; səbəb CRM-in müştəri mətnidir (WhatsApp mesajı ilə eyni).
+ */
+function PasswordHistory({ info }: { info: PasswordInfo }) {
+  return (
+    <div className="rounded-xl border border-zinc-200 px-3 py-2.5 text-sm dark:border-white/10 sm:col-span-2">
+      {info.lastChangedAt && (
+        <p className="text-zinc-600 dark:text-zinc-400">
+          Şifrə son dəfə dəyişib:{" "}
+          <span className="font-bold text-zinc-900 dark:text-white">{fmtDate(info.lastChangedAt)}</span>
+        </p>
+      )}
+      {info.changes.length > 0 ? (
+        <>
+          <p className="mt-2 text-[11px] font-bold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+            Son 3 ayda şifrə dəyişiklikləri ({info.changes.length})
+          </p>
+          <ul className="mt-1.5 space-y-1.5">
+            {info.changes.map((c) => (
+              <li key={c.at} className="flex gap-2.5">
+                <span className="shrink-0 font-mono text-xs font-bold leading-5 text-zinc-900 dark:text-white">
+                  {fmtDate(c.at)}
+                </span>
+                <span className="text-xs leading-5 text-zinc-600 dark:text-zinc-300">{c.reason}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : (
+        <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Son 3 ayda şifrə dəyişməyib.</p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * CRM-də qeydə alınmış ödənişlər (ən çox 12, yenidən köhnəyə) — müştəri "nə vaxt, nə qədər ödəmişəm" deyə
+ * WhatsApp-a yazmasın. Saytdan kartla edilənlər kartdan tutulan məbləğlə (3% daxil) və "Saytdan" nişanı ilə.
+ */
+function PaymentHistory({ payments }: { payments: SubscriptionPayment[] }) {
+  return (
+    <ul className="mt-2 divide-y divide-zinc-200 overflow-hidden rounded-xl border border-zinc-200 dark:divide-white/10 dark:border-white/10">
+      {payments.map((p, i) => (
+        <li key={`${p.paidAt}-${i}`} className="flex items-center justify-between gap-3 px-3 py-2.5 text-sm">
+          <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+            <span className="font-bold tabular-nums text-zinc-900 dark:text-white">{fmtDate(p.paidAt)}</span>
+            {p.months ? <span className="text-zinc-500 dark:text-zinc-400">· {monthsLabel(p.months)}</span> : null}
+            {p.viaSite && (
+              <span className="rounded-md bg-violet-500/10 px-1.5 py-0.5 text-[11px] font-bold text-violet-700 dark:text-violet-300">
+                Saytdan
+              </span>
+            )}
+          </span>
+          <span className="shrink-0 font-black tabular-nums text-zinc-900 dark:text-white">
+            {fmtCents(Math.round(p.amountAzn * 100))}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function CopyField({ label, value, secret }: { label: string; value: string; secret?: boolean }) {
   const [shown, setShown] = useState(!secret);
   const [copied, setCopied] = useState(false);
@@ -165,6 +234,9 @@ function SubscriptionCard({
   const options = useMemo(() => item.renewal?.options ?? [], [item.renewal?.options]);
   const [selected, setSelected] = useState<number | null>(options[0]?.months ?? null);
   const [showCreds, setShowCreds] = useState(false);
+  const [showPayments, setShowPayments] = useState(false);
+  const payments = item.payments ?? [];
+  const lastPayment = payments[0] ?? null;
   useEffect(() => {
     if (selected != null && !options.some((o) => o.months === selected)) setSelected(options[0]?.months ?? null);
   }, [options, selected]);
@@ -204,32 +276,61 @@ function SubscriptionCard({
               <span className="font-bold text-zinc-900 dark:text-white">{fmtDate(item.endDate)}</span>
             </p>
           )}
+          {lastPayment && (
+            <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-sm text-zinc-600 dark:text-zinc-400">
+              <Receipt className="h-4 w-4 shrink-0" aria-hidden />
+              Son ödəniş:
+              <span className="font-bold tabular-nums text-zinc-900 dark:text-white">{fmtDate(lastPayment.paidAt)}</span>
+              <span aria-hidden>·</span>
+              <span className="font-bold tabular-nums text-zinc-900 dark:text-white">
+                {fmtCents(Math.round(lastPayment.amountAzn * 100))}
+              </span>
+            </p>
+          )}
         </div>
         <DaysLeft {...daysOf(item)} />
       </div>
 
-      {hasCreds && (
+      {(hasCreds || payments.length > 0) && (
         <div className="mt-4">
-          <button
-            type="button"
-            onClick={() => setShowCreds((v) => !v)}
-            aria-expanded={showCreds}
-            className="inline-flex items-center gap-2 rounded-xl border border-zinc-200 px-3 py-2 text-sm font-bold text-zinc-800 transition hover:border-violet-400/60 dark:border-white/10 dark:text-zinc-100"
-          >
-            <KeyRound className="h-4 w-4 text-violet-600 dark:text-violet-300" aria-hidden />
-            Giriş məlumatları
-            <ChevronDown className={`h-4 w-4 transition ${showCreds ? "rotate-180" : ""}`} aria-hidden />
-          </button>
-          {showCreds && (
+          <div className="flex flex-wrap gap-2">
+            {hasCreds && (
+              <button
+                type="button"
+                onClick={() => setShowCreds((v) => !v)}
+                aria-expanded={showCreds}
+                className="inline-flex items-center gap-2 rounded-xl border border-zinc-200 px-3 py-2 text-sm font-bold text-zinc-800 transition hover:border-violet-400/60 dark:border-white/10 dark:text-zinc-100"
+              >
+                <KeyRound className="h-4 w-4 text-violet-600 dark:text-violet-300" aria-hidden />
+                Giriş məlumatları
+                <ChevronDown className={`h-4 w-4 transition ${showCreds ? "rotate-180" : ""}`} aria-hidden />
+              </button>
+            )}
+            {payments.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowPayments((v) => !v)}
+                aria-expanded={showPayments}
+                className="inline-flex items-center gap-2 rounded-xl border border-zinc-200 px-3 py-2 text-sm font-bold text-zinc-800 transition hover:border-violet-400/60 dark:border-white/10 dark:text-zinc-100"
+              >
+                <Receipt className="h-4 w-4 text-violet-600 dark:text-violet-300" aria-hidden />
+                Ödənişlər
+                <span className="rounded-md bg-zinc-100 px-1.5 text-xs tabular-nums text-zinc-600 dark:bg-white/10 dark:text-zinc-300">
+                  {payments.length}
+                </span>
+                <ChevronDown className={`h-4 w-4 transition ${showPayments ? "rotate-180" : ""}`} aria-hidden />
+              </button>
+            )}
+          </div>
+          {showPayments && <PaymentHistory payments={payments} />}
+          {hasCreds && showCreds && (
             <div className="mt-2 grid gap-2 sm:grid-cols-2">
               {creds!.email && <CopyField label="E-poçt" value={creds!.email} />}
               {creds!.password && <CopyField label="Şifrə" value={creds!.password} secret />}
               {creds!.profile && <CopyField label="Profil" value={creds!.profile} />}
               {creds!.pin && <CopyField label="PIN" value={creds!.pin} secret />}
               {creds!.plan && <CopyField label="Plan" value={creds!.plan} />}
-              {item.kind === "SLOT" && !creds!.password && (
-                <p className="text-xs text-zinc-500 sm:col-span-2">Yeni şifrə yeniləmədən sonra WhatsApp-a göndəriləcək.</p>
-              )}
+              {item.passwordInfo && <PasswordHistory info={item.passwordInfo} />}
             </div>
           )}
         </div>

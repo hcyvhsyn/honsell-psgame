@@ -9,6 +9,7 @@ import { createPhoneToken, verifyPhoneToken } from "../lib/abunelik/token";
 import { renewalCharge } from "../lib/abunelik/charge";
 import { CRM_PLACEHOLDER_EMAIL_SUFFIX, crmPlaceholderEmail, isCrmPlaceholderEmail } from "../lib/crmAccountEmail";
 import { readSessionUserId, signSessionValue } from "../lib/sessionToken";
+import { applySiteCharges } from "../lib/abunelik/paymentHistory";
 
 // ── Nömrə ──
 const az = { e164: "+994501234567", phone9: "501234567" };
@@ -78,6 +79,28 @@ assert.ok(("x" + CRM_PLACEHOLDER_EMAIL_SUFFIX).endsWith("@crm.honsell.invalid"))
   assert.equal(readSessionUserId(v), null, "açar dəyişəndə sessiya bitir");
   if (prevSecret === undefined) delete process.env.SESSION_SECRET;
   else process.env.SESSION_SECRET = prevSecret;
+}
+
+// ── Ödəniş tarixçəsi: saytdan edilən ödəniş kartdan tutulan məbləğlə ──
+{
+  const at = "2026-11-28T10:15:30.123Z";
+  const items = [
+    {
+      ref: "fam:abc",
+      payments: [
+        { paidAt: at, amountAzn: 6, months: 1 },
+        { paidAt: "2026-10-28T09:00:00.000Z", amountAzn: 6, months: 1 },
+      ],
+    },
+    { ref: "slot:x", payments: [{ paidAt: at, amountAzn: 8, months: 1 }] },
+    { ref: "si:old" },
+  ];
+  const out = applySiteCharges(items, [{ ref: "fam:abc", createdAt: new Date(at), chargedAznCents: 618 }]);
+  assert.deepEqual(out[0].payments![0], { paidAt: at, amountAzn: 6.18, months: 1, viaSite: true });
+  assert.equal(out[0].payments![1].amountAzn, 6, "WhatsApp ilə edilən ödəniş olduğu kimi");
+  assert.equal(out[0].payments![1].viaSite, undefined);
+  assert.equal(out[1].payments![0].amountAzn, 8, "eyni an, başqa abunəlik — əvəz olunmur");
+  assert.equal(out[2].payments, undefined, "köhnə CRM (payments yoxdur) sınmır");
 }
 
 console.log("crmRenewal: bütün testlər keçdi");
