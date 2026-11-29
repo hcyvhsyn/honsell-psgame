@@ -22,3 +22,22 @@ export function crmPlaceholderEmail(e164: string): string {
 export function isCrmPlaceholderEmail(email: string | null | undefined): boolean {
   return /@crm\.honsell\.invalid>?\s*$/i.test(String(email ?? "").trim());
 }
+
+/**
+ * Saytda NÖMRƏ ilə qeydiyyatdan keçən hesablar (2026-11: qeydiyyatda e-poçt yoxdur). `User.email` məcburi və
+ * unikaldır → çatdırılmayan ünvan: `994501234567@tel.honsell.invalid`. CRM domenindən AYRIDIR: bunlar real (şifrəli)
+ * hesablardır — `isCrmPlaceholderEmail` false qaytarır, `retireUnusedCrmAccounts` onlara toxunmur, kampaniya
+ * auditoriyasına (WhatsApp) düşürlər. Şifrə təyin olunan CRM telefon hesabı da bu domenə keçir (lib/phoneAccount.ts).
+ */
+export const SITE_PLACEHOLDER_EMAIL_DOMAIN = "tel.honsell.invalid";
+
+/** "+994501234567" → "994501234567@tel.honsell.invalid"; `salt` toqquşmada (nömrəsi dəyişmiş köhnə hesab) əlavə olunur. */
+export function sitePlaceholderEmail(e164: string, salt?: string): string {
+  const digits = e164.replace(/\D/g, "");
+  return `${digits}${salt ? `.${salt}` : ""}@${SITE_PLACEHOLDER_EMAIL_DOMAIN}`;
+}
+
+/** Hər hansı çatdırılmayan placeholder (CRM və ya sayt telefon hesabı) — e-poçt göndərilmir, UI-da göstərilmir. */
+export function isPlaceholderEmail(email: string | null | undefined): boolean {
+  return /\.invalid>?\s*$/i.test(String(email ?? "").trim());
+}

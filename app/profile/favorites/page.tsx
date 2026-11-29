@@ -6,6 +6,7 @@ import { computeDisplayPrice, getSettings } from "@/lib/pricing";
 import GameCard, { type GameCardData } from "@/components/GameCard";
 import { buildGameCard, GAME_CARD_SELECT } from "@/lib/gameCardMapper";
 import ProfilePageHeader from "@/components/profile/ProfilePageHeader";
+import { isPlaceholderEmail } from "@/lib/crmAccountEmail";
 
 export const dynamic = "force-dynamic";
 
@@ -44,6 +45,8 @@ export default async function FavoritesPage() {
         }
       />
 
+      {/* Endirim bildirişi e-poçtla gedir — nömrə ilə qeydiyyatdan keçənin (2026-11) e-poçtu yoxdur. */}
+      {!isPlaceholderEmail(user.email) && (
       <p className="flex items-start gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/5 px-4 py-3 text-sm text-zinc-700 dark:text-zinc-300">
         <BellRing className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-300" />
         <span>
@@ -51,6 +54,7 @@ export default async function FavoritesPage() {
           xəbər göndəririk.
         </span>
       </p>
+      )}
 
       {cards.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-zinc-300 bg-white p-10 text-center dark:border-white/10 dark:bg-[#111116]">

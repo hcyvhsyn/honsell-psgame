@@ -14,6 +14,8 @@ export default async function ProfileLayout({
 }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login?next=/profile");
+  // WhatsApp nömrəsi məcburidir (2026-11): sübut olunmayıbsa əvvəlcə təsdiq (admin istisna).
+  if (!user.verifiedPhone && user.role !== "ADMIN") redirect("/nomre-tesdiqi?next=/profile");
   // Admin-lər də adi müştərilər kimi profil səhifəsini görür. Admin panelə keçid
   // profil daxilindəki düymə ilədir (bax app/profile/page.tsx). /admin onsuz da
   // server tərəfdə role ilə qorunur.

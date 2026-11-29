@@ -40,6 +40,7 @@ export default function AppModals() {
       <Modal open={active === "forgot"} onClose={close} size="auth">
         <ForgotPasswordForm
           onSuccess={() => open("login")}
+          onLoggedIn={handleAuthSuccess}
           onSwitchToLogin={() => open("login")}
         />
       </Modal>

@@ -9,17 +9,25 @@ import {
 } from "@/lib/authIdentifier";
 import { getClientIp } from "@/lib/clientInfo";
 import {
+  checkCooldown,
   consumeDistinctRateLimit,
   consumeRateLimit,
   rateLimitMessage,
 } from "@/lib/rateLimit";
 import { verifyTurnstileToken } from "@/lib/turnstile";
+import { normalizeAzPhone } from "@/lib/abunelik/phoneFormat";
+import { canDeliverOtp, hasRecentOtp, issueOtp, OTP_TTL_MINUTES as PHONE_OTP_TTL_MINUTES } from "@/lib/abunelik/otp";
+import { findPhoneCandidates } from "@/lib/phoneAccount";
+import { pickResetAccount } from "@/lib/phoneAuthShared";
 
 export const runtime = "nodejs";
 
 export async function POST(req: Request) {
   const body = await req.json().catch(() => ({}));
   const captchaToken = typeof body.captchaToken === "string" ? body.captchaToken : "";
+
+  // WhatsApp kanalı (2026-11 əsas yol) — kod `PhoneOtp` (RESET) ilə yazılan nömrəyə gedir, nömrə sübutu sayılır.
+  if (body.channel === "whatsapp") return forgotByPhone(req, body);
 
   // Müştəri kanalı özü seçir: e-poçt (email) və ya WhatsApp (phone).
   const id = readIdentifier(body);
@@ -132,4 +140,83 @@ export async function POST(req: Request) {
     channel: id.channel,
     expiresInMinutes: OTP_TTL_MINUTES,
   });
+}
+
+/**
+ * "Şifrəni unutdum" — WhatsApp. Hesab nömrəyə görə seçilir (lib/phoneAuthShared.ts → pickResetAccount: sübut
+ * olunmuş bağ, yoxdursa bağsız köhnə hesabın profil nömrəsi; CRM telefon hesabı da — ona ilk şifrə belə təyin olunur).
+ * Kod HƏMİŞƏ yazılan nömrəyə gedir və həmin nömrə ilə seçilmiş hesab üçün etibarlıdır. Hesab olub-olmamasından asılı
+ * olmayaraq cavab eynidir (enumeration). `resend: true` captcha-sız yalnız bu IP-dən son 15 dəqiqədə kod getmişsə.
+ */
+async function forgotByPhone(req: Request, body: Record<string, unknown>) {
+  const phone = normalizeAzPhone(typeof body.phone === "string" ? body.phone : "");
+  if (!phone) {
+    return NextResponse.json({ error: "WhatsApp nömrəsini düzgün yaz (məs. 050 123 45 67)." }, { status: 400 });
+  }
+  const ip = getClientIp(req);
+  const ipKey = ip === "unknown" ? null : ip;
+
+  const isResend = body.resend === true && (await hasRecentOtp(phone.e164, "RESET", ipKey));
+  if (!isResend) {
+    const captcha = await verifyTurnstileToken(typeof body.captchaToken === "string" ? body.captchaToken : "", ip);
+    if (!captcha.ok) {
+      return NextResponse.json(
+        { error: "Captcha doğrulaması alınmadı. Səhifəni yenilə və yenidən sına." },
+        { status: 400 },
+      );
+    }
+  }
+
+  const ipDistinct = await consumeDistinctRateLimit({
+    key: `forgot-password:ip:${ip}`,
+    scope: "forgot-password",
+    identifier: phone.e164,
+    windowSeconds: 60,
+    maxDistinct: 5,
+  });
+  if (!ipDistinct.ok) {
+    return NextResponse.json(
+      { error: rateLimitMessage(ipDistinct.retryAfterMinutes, ipDistinct.retryAfterSeconds) },
+      { status: 429 },
+    );
+  }
+  const cooldown = await checkCooldown({ key: `reset-otp:${phone.e164}`, cooldownSeconds: 45 });
+  if (!cooldown.ok) {
+    return NextResponse.json(
+      { error: `Yeni kod üçün ${cooldown.retryAfterSeconds} saniyə gözlə.`, retryAfterSeconds: cooldown.retryAfterSeconds },
+      { status: 429 },
+    );
+  }
+  const perPhone = await consumeRateLimit({
+    key: `forgot-password:id:${phone.e164}`,
+    scope: "forgot-password",
+    windowSeconds: 3600,
+    max: 4,
+  });
+  if (!perPhone.ok) {
+    return NextResponse.json(
+      { error: rateLimitMessage(perPhone.retryAfterMinutes, perPhone.retryAfterSeconds) },
+      { status: 429 },
+    );
+  }
+
+  const generic = NextResponse.json({ ok: true, channel: "whatsapp", expiresInMinutes: PHONE_OTP_TTL_MINUTES });
+  const lookup = pickResetAccount(await findPhoneCandidates(phone), phone.e164);
+  if (lookup.status === "ambiguous") {
+    return NextResponse.json(
+      { error: "Bu nömrə ilə birdən çox hesab var. E-poçtla bərpa et və ya bizə WhatsApp-da yaz." },
+      { status: 409 },
+    );
+  }
+  if (lookup.status === "none") return generic;
+
+  if (!canDeliverOtp()) {
+    return NextResponse.json({ error: "WhatsApp kodu hazırda göndərilə bilmir. E-poçtla bərpa et." }, { status: 503 });
+  }
+  const sent = await issueOtp(phone.e164, ipKey, "RESET");
+  if (!sent.ok) {
+    console.error("[forgot-password] WhatsApp", sent.error);
+    return NextResponse.json({ error: "Kod göndərilmədi. Bir az sonra yenidən cəhd et." }, { status: 502 });
+  }
+  return generic;
 }

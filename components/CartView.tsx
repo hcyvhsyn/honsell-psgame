@@ -648,6 +648,11 @@ export default function CartView({
         }),
       });
       const data = await res.json();
+      if (!res.ok && data?.code === "PHONE_UNVERIFIED") {
+        // WhatsApp nömrəsi məcburidir (2026-11) — təsdiqdən sonra səbət olduğu kimi qalır, geri qayıdır.
+        window.location.href = `/nomre-tesdiqi?next=${encodeURIComponent(`${window.location.pathname}${window.location.search}`)}`;
+        return;
+      }
       if (!res.ok && data?.code === "COUPON_INVALID") {
         removeCoupon();
         setMessage({ kind: "error", text: data.error ?? "Kupon tətbiq olunmadı." });

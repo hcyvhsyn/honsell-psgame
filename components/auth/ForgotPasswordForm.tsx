@@ -37,22 +37,31 @@ export type ForgotPasswordFormVariant = "card" | "page";
 
 export default function ForgotPasswordForm({
   onSuccess,
+  onLoggedIn,
   onSwitchToLogin,
   initialEmail = "",
+  initialPhone = "",
+  next = "/profile",
   variant = "card",
 }: {
-  /** Called when the password reset succeeds. */
+  /** E-poçt yolu ilə şifrə yeniləndi (istifadəçi hələ daxil olmayıb). */
   onSuccess?: (email: string) => void;
+  /** WhatsApp yolu ilə şifrə yeniləndi — server sessiyanı açıb (modalda səhifə yenilənir). */
+  onLoggedIn?: () => void;
   /** Renders the back to login link as a button instead of a page link. */
   onSwitchToLogin?: () => void;
   initialEmail?: string;
+  initialPhone?: string;
+  /** WhatsApp yolu ilə uğurdan sonra (səhifə variantı). */
+  next?: string;
   variant?: ForgotPasswordFormVariant;
 }) {
   const isPage = variant === "page";
   const [step, setStep] = useState<Step>("email");
-  const [channel, setChannel] = useState<Channel>("email");
+  // 2026-11: əsas kanal WhatsApp (giriş nömrə ilədir); e-poçt yalnız köhnə hesablar üçün.
+  const [channel, setChannel] = useState<Channel>(initialEmail ? "email" : "whatsapp");
   const [email, setEmail] = useState(initialEmail);
-  const [phone, setPhone] = useState("");
+  const [phone, setPhone] = useState(initialPhone);
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -82,14 +91,15 @@ export default function ForgotPasswordForm({
     return () => clearTimeout(t);
   }, [resendIn]);
 
-  async function requestCode(e?: React.FormEvent) {
+  async function requestCode(e?: React.FormEvent, resend = false) {
     e?.preventDefault();
     setBusy(true);
     setError(null);
     setInfo(null);
 
     const turnstileEnabled = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY);
-    if (turnstileEnabled && !captchaToken) {
+    // "Yenidən göndər" (WhatsApp) captcha-sız gedir — server bu IP-dən son kodu yoxlayır, token birdəfəlikdir.
+    if (turnstileEnabled && !captchaToken && !(resend && channel === "whatsapp")) {
       setBusy(false);
       setError("Zəhmət olmasa captcha-nı tamamla.");
       return;
@@ -98,7 +108,7 @@ export default function ForgotPasswordForm({
     const res = await fetch("/api/auth/forgot-password", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...identifierPayload(), captchaToken }),
+      body: JSON.stringify({ ...identifierPayload(), captchaToken, resend }),
     });
     const data = await res.json().catch(() => ({}));
     setBusy(false);
@@ -110,11 +120,11 @@ export default function ForgotPasswordForm({
 
     setStep("reset");
     setInfo(
-      `${destination} ünvanına 6 rəqəmli kod göndərildi. Kodun müddəti ${
+      `${destination} ${channel === "whatsapp" ? "nömrəsinə WhatsApp ilə" : "ünvanına"} 6 rəqəmli kod göndərildi. Kodun müddəti ${
         data.expiresInMinutes ?? 10
       } dəqiqəyə bitir.`,
     );
-    setResendIn(30);
+    setResendIn(45);
   }
 
   async function submitReset(e: React.FormEvent) {
@@ -136,6 +146,11 @@ export default function ForgotPasswordForm({
       return;
     }
 
+    if (data.loggedIn) {
+      if (onLoggedIn) onLoggedIn();
+      else window.location.href = next;
+      return;
+    }
     if (onSuccess) {
       onSuccess(email || destination);
     } else {
@@ -206,7 +221,7 @@ export default function ForgotPasswordForm({
           }}
           onCodeChange={setCode}
           onPasswordChange={setPassword}
-          onResend={() => requestCode()}
+          onResend={() => requestCode(undefined, true)}
           onShowPasswordChange={setShowPassword}
           onSubmit={submitReset}
         />
@@ -251,11 +266,11 @@ function EmailStep({
           <AuthHeader
             icon={<KeyRound className="h-7 w-7" strokeWidth={1.7} />}
             title="Şifrəni unutmusan?"
-            description="E-poçtunu daxil et, hesabını bərpa etmək üçün kod göndərək."
+            description="WhatsApp nömrəni yaz — şifrəni yeniləmək üçün kod göndərək."
           />
 
           <div className="mb-4 grid gap-2 sm:grid-cols-3">
-            <FeaturePill icon={<Mail className="h-5 w-5" />} label="Kod e-poçta gəlir" />
+            <FeaturePill icon={<MessageCircle className="h-5 w-5" />} label="Kod WhatsApp-a gəlir" />
             <FeaturePill icon={<Zap className="h-5 w-5" />} label="Sürətli bərpa" />
             <FeaturePill icon={<ShieldCheck className="h-5 w-5" />} label="Təhlükəsiz proses" />
           </div>
@@ -268,17 +283,17 @@ function EmailStep({
         <div className="grid grid-cols-2 gap-2">
           <ChannelButton
             isPage={isPage}
-            active={channel === "email"}
-            onClick={() => onChannelChange("email")}
-            icon={<Mail className="h-4 w-4" />}
-            label="E-poçt"
-          />
-          <ChannelButton
-            isPage={isPage}
             active={channel === "whatsapp"}
             onClick={() => onChannelChange("whatsapp")}
             icon={<MessageCircle className="h-4 w-4" />}
             label="WhatsApp"
+          />
+          <ChannelButton
+            isPage={isPage}
+            active={channel === "email"}
+            onClick={() => onChannelChange("email")}
+            icon={<Mail className="h-4 w-4" />}
+            label="E-poçt"
           />
         </div>
 
@@ -298,7 +313,7 @@ function EmailStep({
             isPage={isPage}
             icon={<Phone className="h-5 w-5" />}
             type="tel"
-            placeholder="+994 50 123 45 67"
+            placeholder="WhatsApp nömrəsi (050 123 45 67)"
             value={phone}
             onChange={onPhoneChange}
             autoComplete="tel"
@@ -308,8 +323,8 @@ function EmailStep({
 
         <p className={`text-xs ${isPage ? "text-white/48" : "text-zinc-500"}`}>
           {channel === "email"
-            ? "6 rəqəmli kod e-poçt ünvanına göndərilir."
-            : "6 rəqəmli kod hesaba bağlı WhatsApp nömrəsinə göndərilir. Nömrəni ölkə kodu ilə yaz."}
+            ? "Köhnə (e-poçtla açılmış) hesablar üçün — 6 rəqəmli kod e-poçt ünvanına göndərilir."
+            : "6 rəqəmli kod bu WhatsApp nömrəsinə göndərilir. Xarici nömrəni + və ölkə kodu ilə yaz."}
         </p>
 
         <div className="flex justify-center pt-1">

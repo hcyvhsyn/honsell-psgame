@@ -16,7 +16,6 @@ export async function PATCH(req: Request) {
 
   const updates: {
     name?: string | null;
-    phone?: string | null;
     birthDate?: Date | null;
     gender?: string | null;
   } = {};
@@ -26,10 +25,8 @@ export async function PATCH(req: Request) {
     updates.name = v === "" ? null : v;
   }
 
-  if ("phone" in body) {
-    const v = String(body.phone ?? "").trim().slice(0, 30);
-    updates.phone = v === "" ? null : v;
-  }
+  // Nömrə buradan DƏYİŞMİR (2026-11): giriş nömrə ilədir və WhatsApp nömrəsi məcburidir — dəyişmək yalnız WhatsApp
+  // kodu ilə (/nomre-tesdiqi → /api/auth/phone/*). Kodsuz dəyişən nömrə başqasının girişinə namizəd olardı.
 
   if ("birthDate" in body) {
     if (body.birthDate === null || body.birthDate === "") {

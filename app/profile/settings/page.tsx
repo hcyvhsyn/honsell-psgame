@@ -2,7 +2,8 @@ import { AlertTriangle } from "lucide-react";
 import ProfilePageHeader from "@/components/profile/ProfilePageHeader";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { isCrmPlaceholderEmail } from "@/lib/crmAccountEmail";
+import { isPlaceholderEmail } from "@/lib/crmAccountEmail";
+import { formatAzPhone } from "@/lib/abunelik/phoneFormat";
 import ProfileSettingsForm from "@/components/ProfileSettingsForm";
 import StudentProfileForm from "@/components/StudentProfileForm";
 import { getStudentCardViewUrl } from "@/lib/imageUploadServer";
@@ -72,9 +73,10 @@ export default async function ProfileSettingsPage() {
 
       <ProfileSettingsForm
         initial={{
-          email: isCrmPlaceholderEmail(user.email) ? "— (WhatsApp nömrəsi ilə hesab)" : user.email,
+          // Nömrə ilə qeydiyyat (2026-11) və CRM hesablarında e-poçt yoxdur — çatdırılmayan placeholder göstərilmir.
+          email: isPlaceholderEmail(user.email) ? "—" : user.email,
           name: user.name ?? "",
-          phone: user.phone ?? "",
+          phone: user.verifiedPhone ? formatAzPhone(user.verifiedPhone) : (user.phone ?? ""),
           birthDate: user.birthDate
             ? user.birthDate.toISOString().slice(0, 10)
             : "",

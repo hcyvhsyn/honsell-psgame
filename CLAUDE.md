@@ -1093,6 +1093,48 @@ raw SQL-də (`regexp_replace` — telefon sərbəst formatda saxlanılır, `phon
 formatı tutmur). Yalnız oxumadır; cavab formasını dəyişəndə CRM-in `HonsellStoreAccount`
 tipini ([psCustomer/lib/honsell-store.ts](../psCustomer/lib/honsell-store.ts)) də yenilə.
 
+# Giriş və qeydiyyat — WhatsApp nömrəsi (2026-11)
+
+⛔ **Giriş = WhatsApp nömrəsi + şifrə və ya şifrəsiz WhatsApp kodu. Qeydiyyatda e-poçt YOXDUR. WhatsApp nömrəsi məcburidir**
+(sahibin qərarı). "E-poçtla daxil ol" yalnız köhnə hesablar üçün ehtiyat linkdir (LoginForm altında).
+
+| Qat | Fayl |
+| --- | --- |
+| WhatsApp kodu (`PhoneOtp`, məqsədlər ABUNELIK/SIGNUP/RESET/VERIFY/LOGIN) | [lib/abunelik/otp.ts](lib/abunelik/otp.ts) — `issueOtp`, `consumeOtp`, `hasRecentOtp` |
+| Hesab seçimi (saf) | [lib/phoneAuthShared.ts](lib/phoneAuthShared.ts) + `npm run test:phoneauth` |
+| Nömrəyə görə hesablar, yarat/mənimsə | [lib/phoneAccount.ts](lib/phoneAccount.ts) — `findPhoneCandidates`, `createOrClaimPhoneAccount`, `promoteCrmAccount` |
+| Placeholder e-poçt | [lib/crmAccountEmail.ts](lib/crmAccountEmail.ts) — `sitePlaceholderEmail` (`<rəqəmlər>@tel.honsell.invalid`), `isPlaceholderEmail` (`*.invalid`) |
+| API | `/api/auth/login` (`phone` və ya `email`), `/api/auth/register` (kod) + `/register/verify` (hesab), `/api/auth/forgot-password` + `/reset-password` (`channel: "whatsapp"`), `/api/auth/phone/{send,verify}`, `/api/auth/phone-login/{send,verify}` (şifrəsiz kodla giriş) |
+| UI | [LoginForm](components/auth/LoginForm.tsx) (`variant` card/page — /login da onu işlədir), [RegisterForm](components/auth/RegisterForm.tsx), [ForgotPasswordForm](components/auth/ForgotPasswordForm.tsx), [/nomre-tesdiqi](app/nomre-tesdiqi/page.tsx) |
+
+- **Nömrə sübutu YALNIZ `PhoneOtp` kodudur** (WhatsApp-a gedir, nömrəyə bağlıdır). `User.otpCode` (köhnə e-poçt qeydiyyatı,
+  e-poçtla bərpa) sübut DEYİL — `verifiedPhone`-u onunla yazma. Köhnə `/api/auth/verify-otp`, `/resend-otp` yalnız
+  yarımçıq köhnə e-poçt qeydiyyatları üçün qalıb, yeni forma onları çağırmır.
+- **Login nömrə ilə:** namizədlər = `verifiedPhone === e164` + `verifiedPhone`-u BOŞ köhnə hesabların `phone`-u (sərbəst
+  format, JS-də normallaşdırılıb dəqiq E.164 müqayisə). Seçim **şifrəyə** görədir — profilə başqasının nömrəsini yazmaq
+  onun hesabına giriş vermir. CRM telefon hesabının şifrəsi yoxdur (`pending:`) → `noPassword` cavabı, "Şifrəni unutdum".
+  Login-də rate limit var (IP 30, identifikator 10 / 15 dəq).
+- **Şifrəsiz kodla giriş** (LoginForm → "Şifrəsiz — WhatsApp kodu ilə daxil ol"; şifrəsi olmayan CRM hesabına nömrə+şifrə
+  yazanda da ipucu düyməsi oraya aparır): `/api/auth/phone-login/send` kodu (LOGIN) yalnız nömrəyə uyğun MÖVCUD hesab
+  varsa göndərir (`pickCodeLoginAccount` = bərpa seçimi, admin istisna — admin yalnız şifrə ilə), cavab həmişə eynidir;
+  yeni hesab YARATMIR (qeydiyyat ayrıdır). `/verify` `verifiedPhone` yazır və daxil edir, şifrəyə toxunmur.
+- **Qeydiyyat iki mərhələdir və hesab yalnız kod doğru olanda yaranır** — 2-ci mərhələ formanı yenidən göndərir
+  (`lib/registration.ts → readRegistration` hər ikisində). Yarımçıq "təsdiqlənməmiş" hesab yaranmır.
+  Nömrə tamamlanmış real hesabdadırsa 409 (`phoneOwner`). Nömrəyə CRM telefon hesabı varsa o hesab müştəriyə
+  **verilir** (balans/abunəlik itmir, ikinci hesab yaranmır) və e-poçtu `tel.` domeninə keçir.
+- **CRM hesabına şifrə təyin olunanda** (qeydiyyat və ya WhatsApp bərpası) e-poçt `@crm.` → `@tel.honsell.invalid` olur
+  (`promoteCrmAccount`) — yoxsa `retireUnusedCrmAccounts` onu "istifadə olunmamış CRM hesabı" sayıb bloklaya bilərdi.
+  `tel.` hesabları kampaniya auditoriyasına (WhatsApp) düşür, CRM-lər düşmür; e-poçt `*.invalid`-ə heç vaxt getmir.
+- **WhatsApp bərpası** kodu yazılan nömrəyə göndərir, hesabı `pickResetAccount` seçir (sübut olunmuş bağ > bağsız köhnə;
+  iki real → "ambiguous"), uğurda `verifiedPhone` yazır və **dərhal daxil edir** (`loggedIn: true`).
+- **Məcburi nömrə (gate):** `verifiedPhone` yoxdursa (admin istisna) — login cavabı `needsPhoneVerification` →
+  `/nomre-tesdiqi?next=`; `app/profile/layout.tsx` yönləndirir; `/api/cart/checkout` 403 `PHONE_UNVERIFIED` (CartView
+  yönləndirir). Təsdiqdə nömrə başqa tamamlanmış hesabın **sübut olunmuş** nömrəsidirsə bağlanmır ("bir nömrə = bir hesab").
+- Profil ayarlarında nömrə **kilidlidir** (`/api/profile/me` `phone` qəbul etmir) — dəyişmək `/nomre-tesdiqi?deyis=1`.
+- "Yenidən göndər" captcha-sız işləyir yalnız bu IP-dən son 15 dəqiqədə həmin nömrəyə kod getmişsə (`hasRecentOtp`) —
+  Turnstile tokeni birdəfəlikdir. Lokal test: `ABUNELIK_OTP_DEV_ECHO=1` (kod log-a: `[otp:SIGNUP] +994… → 123456`).
+- `next` yönləndirmələri `safeNextPath` ilə (yalnız saytdaxili yol).
+
 # Profil → Abunəliklərim — CRM abunəlikləri + saytdan yeniləmə (2026-11)
 
 ⛔ **Müştəri CRM-ə heç bir formada girmir** — hər şeyi honsell.site-a daxil olub **profildə** görür:

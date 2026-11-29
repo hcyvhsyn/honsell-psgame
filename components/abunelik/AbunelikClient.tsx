@@ -532,9 +532,9 @@ export default function AbunelikClient({
           <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
             Bu nömrəyə bir neçə hesab bağlıdır.{" "}
             <Link href="/login?next=/profile/abunelikler" className="font-bold underline">
-              E-poçt və şifrə ilə daxil ol
+              Nömrə və şifrə ilə daxil ol
             </Link>
-            , sonra profildə nömrəni təsdiqlə.
+            — şifrə hesabı ayırd edir.
           </p>
         )}
         {phase === "phone" ? (

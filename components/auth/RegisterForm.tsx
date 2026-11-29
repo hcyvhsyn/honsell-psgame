@@ -12,7 +12,6 @@ import {
   Gift,
   Hash,
   KeyRound,
-  Mail,
   Megaphone,
   Phone,
   Search,
@@ -46,7 +45,6 @@ export default function RegisterForm({
     firstName: "",
     lastName: "",
     phone: "",
-    email: "",
     password: "",
     referralCode: "",
     heardAboutSource: "",
@@ -59,9 +57,7 @@ export default function RegisterForm({
   const [info, setInfo] = useState<string | null>(null);
   const [resendIn, setResendIn] = useState(0);
   const [showPassword, setShowPassword] = useState(false);
-  const [accountExists, setAccountExists] = useState<{ email: string } | null>(
-    null,
-  );
+  const [accountExists, setAccountExists] = useState(false);
   const [referralLocked, setReferralLocked] = useState(false);
 
   useEffect(() => {
@@ -97,7 +93,7 @@ export default function RegisterForm({
     setBusy(true);
     setError(null);
     setInfo(null);
-    setAccountExists(null);
+    setAccountExists(false);
 
     const firstName = normalizeFullName(form.firstName);
     const lastName = normalizeFullName(form.lastName);
@@ -138,19 +134,14 @@ export default function RegisterForm({
     const res = await fetch("/api/auth/register", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ...form,
-        name: cleanName,
-        phone: fullPhoneNumber(),
-        captchaToken,
-      }),
+      body: JSON.stringify({ ...registrationPayload(cleanName), captchaToken }),
     });
     const data = await res.json().catch(() => ({}));
     setBusy(false);
 
     if (!res.ok) {
-      if (res.status === 409 && data.needsPasswordReset && data.email) {
-        setAccountExists({ email: data.email });
+      if (res.status === 409 && data.accountExists) {
+        setAccountExists(true);
         return;
       }
       setError(data.error ?? "Qeydiyyat alınmadı.");
@@ -160,7 +151,21 @@ export default function RegisterForm({
     setInfo(
       `${fullPhoneNumber()} nömrəsinə WhatsApp ilə 6 rəqəmli kod göndərdik. Kodun müddəti ${data.expiresInMinutes ?? 10} dəqiqəyə bitir.`,
     );
-    setResendIn(30);
+    setResendIn(data.resendInSeconds ?? 45);
+  }
+
+  /**
+   * Server formanı HƏR mərhələdə yenidən yoxlayır (2026-11): hesab yalnız WhatsApp kodu doğru olanda yaranır,
+   * ona görə kod mərhələsi və "yenidən göndər" də eyni məlumatı göndərir. E-poçt yoxdur.
+   */
+  function registrationPayload(name = `${normalizeFullName(form.firstName)} ${normalizeFullName(form.lastName)}`) {
+    return {
+      name,
+      phone: fullPhoneNumber(),
+      password: form.password,
+      referralCode: form.referralCode,
+      heardAboutSource: form.heardAboutSource,
+    };
   }
 
   async function submitOtp(e: React.FormEvent) {
@@ -169,10 +174,10 @@ export default function RegisterForm({
     setError(null);
     setInfo(null);
 
-    const res = await fetch("/api/auth/verify-otp", {
+    const res = await fetch("/api/auth/register/verify", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: form.email, code }),
+      body: JSON.stringify({ ...registrationPayload(), code }),
     });
     const data = await res.json().catch(() => ({}));
 
@@ -200,16 +205,16 @@ export default function RegisterForm({
     if (resendIn > 0 || busy) return;
     setBusy(true);
     setError(null);
-    const res = await fetch("/api/auth/resend-otp", {
+    const res = await fetch("/api/auth/register", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: form.email }),
+      body: JSON.stringify({ ...registrationPayload(), resend: true }),
     });
     const data = await res.json().catch(() => ({}));
     setBusy(false);
     if (res.ok) {
-      setInfo("Yeni kod göndərildi.");
-      setResendIn(30);
+      setInfo("Yeni kod WhatsApp-a göndərildi.");
+      setResendIn(data.resendInSeconds ?? 45);
     } else {
       setError(data.error ?? "Kodu yenidən göndərmək alınmadı.");
     }
@@ -301,16 +306,6 @@ export default function RegisterForm({
             />
             <Field
               variant={variant}
-              icon={<Mail className="h-5 w-5" />}
-              type="email"
-              placeholder="E-poçt"
-              value={form.email}
-              onChange={(v) => setForm({ ...form, email: v })}
-              autoComplete="email"
-              required
-            />
-            <Field
-              variant={variant}
               icon={<KeyRound className="h-5 w-5" />}
               type={showPassword ? "text" : "password"}
               placeholder="Şifrə (ən azı 8 simvol)"
@@ -392,18 +387,36 @@ export default function RegisterForm({
             </button>
 
             {accountExists && (
-              <div className="rounded-[22px] border border-amber-400/25 bg-amber-400/10 px-5 py-4 text-sm text-amber-100">
-                <p className="font-bold text-amber-200">Bu e-poçtla hesabın var</p>
-                <p className="mt-1 text-amber-100/80">
-                  <span className="font-mono">{accountExists.email}</span> üçün qeydiyyat
-                  tamamlanmayıb. Şifrəni yeniləyərək hesabına daxil ol.
+              <div className="rounded-[22px] border border-amber-400/40 bg-amber-50 px-5 py-4 text-sm text-amber-900 dark:border-amber-400/25 dark:bg-amber-400/10 dark:text-amber-100">
+                <p className="font-bold text-amber-800 dark:text-amber-200">Bu nömrə ilə hesabın var</p>
+                <p className="mt-1 text-amber-800/80 dark:text-amber-100/80">
+                  <span className="font-mono">{fullPhoneNumber()}</span> artıq qeydiyyatdadır. Daxil ol və ya şifrəni
+                  WhatsApp kodu ilə yenilə.
                 </p>
-                <Link
-                  href={`/forgot-password?email=${encodeURIComponent(accountExists.email)}`}
-                  className="mt-3 inline-flex rounded-full bg-amber-400 px-4 py-2 text-xs font-black text-zinc-950 transition hover:bg-amber-300"
-                >
-                  Şifrəni yenilə
-                </Link>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {onSwitchToLogin ? (
+                    <button
+                      type="button"
+                      onClick={onSwitchToLogin}
+                      className="inline-flex rounded-full bg-violet-600 px-4 py-2 text-xs font-black text-white transition hover:bg-violet-500"
+                    >
+                      Daxil ol
+                    </button>
+                  ) : (
+                    <Link
+                      href="/login"
+                      className="inline-flex rounded-full bg-violet-600 px-4 py-2 text-xs font-black text-white transition hover:bg-violet-500"
+                    >
+                      Daxil ol
+                    </Link>
+                  )}
+                  <Link
+                    href={`/forgot-password?phone=${encodeURIComponent(fullPhoneNumber())}`}
+                    className="inline-flex rounded-full bg-amber-400 px-4 py-2 text-xs font-black text-zinc-950 transition hover:bg-amber-300"
+                  >
+                    Şifrəni yenilə
+                  </Link>
+                </div>
               </div>
             )}
 

@@ -250,6 +250,13 @@ export async function POST(req: Request) {
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  // WhatsApp nömrəsi məcburidir (2026-11) — sifariş/çatdırılma bildirişləri ora gedir. Klient /nomre-tesdiqi-yə aparır.
+  if (!user.verifiedPhone && user.role !== "ADMIN") {
+    return NextResponse.json(
+      { error: "Sifariş üçün WhatsApp nömrəni təsdiqlə.", code: "PHONE_UNVERIFIED" },
+      { status: 403 },
+    );
+  }
 
   const body = await req.json().catch(() => ({}));
   const rawItems = Array.isArray(body.items) ? body.items : [];

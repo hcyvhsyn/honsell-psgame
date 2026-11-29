@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import {
   User,
   Phone,
@@ -31,7 +32,6 @@ const GENDER_OPTIONS = [
 
 export default function ProfileSettingsForm({ initial }: { initial: Initial }) {
   const [name, setName] = useState(initial.name);
-  const [phone, setPhone] = useState(initial.phone);
   const [birthDate, setBirthDate] = useState(initial.birthDate);
   const [gender, setGender] = useState(initial.gender);
 
@@ -41,7 +41,6 @@ export default function ProfileSettingsForm({ initial }: { initial: Initial }) {
 
   const dirty =
     name !== initial.name ||
-    phone !== initial.phone ||
     birthDate !== initial.birthDate ||
     gender !== initial.gender;
 
@@ -56,7 +55,6 @@ export default function ProfileSettingsForm({ initial }: { initial: Initial }) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         name,
-        phone,
         birthDate: birthDate || null,
         gender: gender || null,
       }),
@@ -92,15 +90,21 @@ export default function ProfileSettingsForm({ initial }: { initial: Initial }) {
             placeholder="Ad Soyad"
             autoComplete="name"
           />
-          <Field
-            label="Telefon nömrəsi"
-            icon={<Phone className="h-4 w-4" />}
-            value={phone}
-            onChange={setPhone}
-            placeholder="+994 50 …"
-            autoComplete="tel"
-            type="tel"
-          />
+          {/* Nömrə girişdir və WhatsApp ilə təsdiqlənib (2026-11) — burada kodsuz dəyişmir. */}
+          <div>
+            <ReadOnly
+              label="WhatsApp nömrəsi"
+              icon={<Phone className="h-4 w-4" />}
+              value={initial.phone || "—"}
+              note="Giriş üçün işlənir · WhatsApp ilə təsdiqlənib"
+            />
+            <Link
+              href="/nomre-tesdiqi?deyis=1&next=/profile/settings"
+              className="mt-1 inline-block text-xs font-semibold text-violet-700 hover:underline dark:text-violet-300"
+            >
+              Nömrəni dəyiş
+            </Link>
+          </div>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
@@ -142,7 +146,7 @@ export default function ProfileSettingsForm({ initial }: { initial: Initial }) {
             label="E-poçt"
             icon={<Mail className="h-4 w-4" />}
             value={initial.email}
-            note="Dəyişdirmək üçün dəstəyə müraciət et"
+            note={initial.email === "—" ? "Hesab WhatsApp nömrəsi ilədir" : "Dəyişdirmək üçün dəstəyə müraciət et"}
           />
           <ReadOnly
             label="Referal kodu"
