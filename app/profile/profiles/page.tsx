@@ -8,6 +8,7 @@ import ProfilePageHeader from "@/components/profile/ProfilePageHeader";
 import PsnAccountsManager, {
   type PsnAccountSummary,
 } from "@/components/PsnAccountsManager";
+import { serviceProductTitle } from "@/lib/serviceProductTitle";
 
 export const dynamic = "force-dynamic";
 
@@ -80,7 +81,7 @@ export default async function ProfilesPage() {
         id: true,
         metadata: true,
         createdAt: true,
-        serviceProduct: { select: { title: true } },
+        serviceProduct: { select: { title: true, type: true, metadata: true } },
       },
     }),
     prisma.psnAccount.findMany({
@@ -108,7 +109,7 @@ export default async function ProfilesPage() {
       brandLabel: parsed.brandLabel,
       email: parsed.email,
       password: parsed.password ?? null,
-      productTitle: t.serviceProduct?.title ?? parsed.brandLabel,
+      productTitle: (t.serviceProduct && serviceProductTitle(t.serviceProduct)) || parsed.brandLabel,
       orderId: t.id,
       orderedAt: t.createdAt,
     });

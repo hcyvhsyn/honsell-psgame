@@ -1,5 +1,6 @@
 import Image from "next/image";
 import { displayGameTitle } from "@/lib/gameTitle";
+import { serviceProductTitle } from "@/lib/serviceProductTitle";
 import Link from "next/link";
 import {
   Wallet,
@@ -38,7 +39,7 @@ type ActivityRow = {
   createdAt: Date;
   amountAznCents: number;
   game: { title: string; imageUrl: string | null } | null;
-  serviceProduct: { title: string } | null;
+  serviceProduct: { title: string; type: string; metadata: unknown } | null;
 };
 
 const STATUS_LABEL_AZ: Record<string, string> = {
@@ -111,7 +112,7 @@ export default async function ProfileOverviewPage() {
         take: 5,
         include: {
           game: { select: { title: true, imageUrl: true } },
-          serviceProduct: { select: { title: true } },
+          serviceProduct: { select: { title: true, type: true, metadata: true } },
         },
       }),
       prisma.transaction
@@ -570,7 +571,7 @@ function BalanceCard({
 }
 
 /** Pul hərəkətinin istiqaməti NÖVƏ görədir: alış həmişə çıxışdır (məbləğin işarəsi yazan koddan asılı idi). */
-const DEBIT_TYPES = new Set(["PURCHASE", "SERVICE_PURCHASE", "SERVICE_FEE"]);
+const DEBIT_TYPES = new Set(["PURCHASE", "SERVICE_PURCHASE", "SERVICE_FEE", "CRM_RENEWAL"]);
 
 function ActivityItem({ row }: { row: ActivityRow }) {
   const isCredit = !DEBIT_TYPES.has(row.type) && row.amountAznCents >= 0;
@@ -587,9 +588,14 @@ function ActivityItem({ row }: { row: ActivityRow }) {
     );
     iconBg = "bg-sky-500/10 ring-1 ring-sky-500/30";
   } else if (row.type === "SERVICE_PURCHASE") {
-    title = row.serviceProduct?.title ?? "Xidmət alışı";
+    title = (row.serviceProduct && serviceProductTitle(row.serviceProduct)) || "Xidmət alışı";
     icon = <Tv className="h-5 w-5 text-rose-400" />;
     iconBg = "bg-rose-500/10 ring-1 ring-rose-500/30";
+  } else if (row.type === "CRM_RENEWAL") {
+    // Profil → Abunəliklərim: CRM abunəliyinin balansdan avtomatik uzadılması (lib/abunelik/autoRenew.ts)
+    title = "Abunəlik avtomatik uzadıldı";
+    icon = <Tv className="h-5 w-5 text-violet-400" />;
+    iconBg = "bg-violet-500/10 ring-1 ring-violet-500/30";
   } else if (row.type === "DEPOSIT") {
     title = "Balans yükləmə";
     icon = <Wallet className="h-5 w-5 text-emerald-400" />;

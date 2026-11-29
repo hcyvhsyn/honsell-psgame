@@ -13,6 +13,7 @@ import {
   getStreamingPlatformsByCategory,
 } from "@/lib/streamingPlatforms";
 import { isValidSpotifyPlanTier } from "@/lib/platformSubscriptions";
+import { crmRenewalHintCents } from "@/lib/crmSubscriptionPrice";
 
 export const revalidate = 1800;
 
@@ -128,6 +129,8 @@ async function getPlanProducts(brandCode: string) {
       imageUrl: p.imageUrl,
       priceAznCents: p.priceAznCents,
       metadata: (p.metadata as Record<string, unknown> | null) ?? null,
+      // CRM-in aktiv abunəçi qiyməti (yalnız Spotify, saytınkından ucuzdursa) — kartda ipucu sətri.
+      renewalAznCents: crmRenewalHintCents(p),
     }));
 }
 

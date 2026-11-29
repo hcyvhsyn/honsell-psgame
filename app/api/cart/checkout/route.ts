@@ -80,6 +80,7 @@ import {
   stampOrderCode,
 } from "@/lib/attribution";
 import type { PromoCode } from "@/lib/generated/prisma/client";
+import { serviceProductTitle } from "@/lib/serviceProductTitle";
 
 export const runtime = "nodejs";
 
@@ -988,7 +989,7 @@ export async function POST(req: Request) {
         if (line.kind === "TRY_BALANCE") {
           return {
             kind: "TRY_BALANCE",
-            title: line.service.title,
+            title: serviceProductTitle(line.service) || line.service.title,
             qty: line.qty,
             serviceProductId: line.service.id,
             unitListCents: line.unitListCents,
@@ -999,7 +1000,7 @@ export async function POST(req: Request) {
         if (line.kind === "POINT_BLANK") {
           return {
             kind: "POINT_BLANK",
-            title: line.service.title,
+            title: serviceProductTitle(line.service) || line.service.title,
             qty: line.qty,
             serviceProductId: line.service.id,
             unitListCents: line.unitListCents,
@@ -1009,7 +1010,7 @@ export async function POST(req: Request) {
         if (line.kind === "PS_PLUS") {
           return {
             kind: "PS_PLUS",
-            title: line.service.title,
+            title: serviceProductTitle(line.service) || line.service.title,
             qty: line.qty,
             serviceProductId: line.service.id,
             unitListCents: line.unitListCents,
@@ -1020,7 +1021,7 @@ export async function POST(req: Request) {
         if (line.kind === "EA_PLAY") {
           return {
             kind: "EA_PLAY",
-            title: line.service.title,
+            title: serviceProductTitle(line.service) || line.service.title,
             qty: line.qty,
             serviceProductId: line.service.id,
             unitListCents: line.unitListCents,
@@ -1032,7 +1033,7 @@ export async function POST(req: Request) {
           const names = splitFullName(line.detail.fullName);
           return {
             kind: "ACCOUNT_CREATION",
-            title: line.service.title,
+            title: serviceProductTitle(line.service) || line.service.title,
             qty: line.qty,
             serviceProductId: line.service.id,
             unitListCents: line.unitListCents,
@@ -1050,7 +1051,7 @@ export async function POST(req: Request) {
         if (line.kind === "STREAMING") {
           return {
             kind: "STREAMING",
-            title: line.service.title,
+            title: serviceProductTitle(line.service) || line.service.title,
             qty: line.qty,
             serviceProductId: line.service.id,
             unitListCents: line.unitListCents,
@@ -1064,7 +1065,7 @@ export async function POST(req: Request) {
         if (line.kind === "HONSELL_GIFT_CARD") {
           return {
             kind: "HONSELL_GIFT_CARD",
-            title: line.service.title,
+            title: serviceProductTitle(line.service) || line.service.title,
             qty: line.qty,
             serviceProductId: line.service.id,
             unitListCents: line.unitListCents,
@@ -1074,7 +1075,7 @@ export async function POST(req: Request) {
         const platformMeta = (line.service.metadata as Record<string, unknown> | null) ?? {};
         return {
           kind: "PLATFORM",
-          title: line.service.title,
+          title: serviceProductTitle(line.service) || line.service.title,
           qty: line.qty,
           serviceProductId: line.service.id,
           unitListCents: line.unitListCents,
@@ -1961,7 +1962,7 @@ export async function POST(req: Request) {
       items: [
         ...lines.map((l) => ({
           kind: l.kind,
-          title: l.kind === "GAME" ? l.game.title : l.service.title,
+          title: l.kind === "GAME" ? l.game.title : serviceProductTitle(l.service) || l.service.title,
           qty: l.qty,
           lineAzn: l.lineCents / 100,
         })),

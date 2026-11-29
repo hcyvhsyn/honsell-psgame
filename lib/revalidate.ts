@@ -1,4 +1,5 @@
 import { revalidatePath, revalidateTag } from "next/cache";
+import { SPOTIFY_STORE_PATH } from "@/lib/storeScope";
 
 /**
  * Ana səhifə body-si (`unstable_cache` "home") və header-in user-ə aid olmayan
@@ -95,4 +96,20 @@ export function revalidateStreaming(): void {
   revalidatePath("/");
   revalidatePath("/streaming");
   revalidatePath("/streaming/[slug]", "page");
+}
+
+/**
+ * CRM-dən gələn abunəlik qiymətləri (`POST /api/partner/subscription-prices`, 2026-11). CRM toplu yazır
+ * (streaming + music), ona görə qiyməti göstərən HƏR yer təmizlənir: ana səhifə vitrini/matrisi ("home"),
+ * dəst kartları ("service-bundles" — list qiyməti üzvün `priceAznCents`-indən), `/streaming` +
+ * `/streaming/<xidmət>` (+ variant), `/music` + `/music/<platforma>` (Spotify ISR-dir), `/qazan`.
+ * Admin-in lokal `revalidateStreaming` / `revalidateMusic`-i yalnız dəyişən xidmətin yolunu təmizləyir.
+ */
+export function revalidateSubscriptionPrices(): void {
+  revalidateStreaming();
+  revalidatePath("/streaming/[slug]/[variant]", "page");
+  revalidatePath("/music");
+  revalidatePath("/music/[slug]", "page");
+  revalidatePath(SPOTIFY_STORE_PATH);
+  revalidatePath("/qazan");
 }

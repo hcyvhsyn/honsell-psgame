@@ -8,6 +8,7 @@ import {
   isValidWorkPlanType,
   type PlatformCategory,
 } from "@/lib/platformSubscriptions";
+import { isCrmPriced, keepCrmPrice } from "@/lib/crmSubscriptionPrice";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -97,10 +98,16 @@ export async function POST(req: Request) {
         typeof id === "string"
           ? await prisma.serviceProduct.findUnique({
               where: { id },
-              select: { metadata: true },
+              select: { metadata: true, priceAznCents: true },
             })
           : null;
       const referral = readReferralSettings(existing?.metadata);
+      // Music paketi CRM qiymətlidirsə (metadata.crmPrice) qiymət yalnız CRM-dən gəlir — bu köhnə
+      // ümumi platforma API-si də onu dəyişməməli və kilidi silməməlidir (UI yalnız WORK üçündür).
+      const crmLocked = Boolean(existing && isCrmPriced(existing.metadata));
+      const existingOpc = Number(
+        (existing?.metadata as Record<string, unknown> | null | undefined)?.originalPriceAznCents,
+      );
 
       // "AI" kataloqu silinib — yeni AI məhsulu yaradılmır.
       if (!isValidPlatformCategory(category) || category === "AI") {
@@ -109,10 +116,10 @@ export async function POST(req: Request) {
       if (!title || typeof title !== "string" || !title.trim()) {
         return NextResponse.json({ error: "Başlıq tələb olunur." }, { status: 400 });
       }
-      if (!Number.isFinite(priceAzn) || priceAzn <= 0) {
+      if (!crmLocked && (!Number.isFinite(priceAzn) || priceAzn <= 0)) {
         return NextResponse.json({ error: "Qiymət düzgün deyil." }, { status: 400 });
       }
-      if (originalPriceAzn != null) {
+      if (!crmLocked && originalPriceAzn != null) {
         if (!Number.isFinite(originalPriceAzn) || originalPriceAzn <= 0) {
           return NextResponse.json({ error: "Köhnə qiymət düzgün deyil." }, { status: 400 });
         }
@@ -123,6 +130,13 @@ export async function POST(req: Request) {
           );
         }
       }
+      const originalPriceAznCents = crmLocked
+        ? Number.isFinite(existingOpc) && existingOpc > 0
+          ? existingOpc
+          : null
+        : originalPriceAzn != null
+          ? Math.round(originalPriceAzn * 100)
+          : null;
       if (durationMonths != null) {
         if (!Number.isInteger(durationMonths) || durationMonths <= 0) {
           return NextResponse.json({ error: "Müddət düzgün deyil." }, { status: 400 });
@@ -133,23 +147,25 @@ export async function POST(req: Request) {
         title: String(title).trim(),
         description: typeof description === "string" ? description : null,
         imageUrl: typeof imageUrl === "string" ? imageUrl : null,
-        priceAznCents: Math.round(priceAzn * 100),
+        priceAznCents: crmLocked && existing ? existing.priceAznCents : Math.round(priceAzn * 100),
         isActive: Boolean(isActive ?? true),
-        metadata: {
-          category,
-          ...(typeof terms === "string" && terms.trim()
-            ? { terms: terms.trim() }
-            : {}),
-          ...(originalPriceAzn != null
-            ? { originalPriceAznCents: Math.round(originalPriceAzn * 100) }
-            : {}),
-          ...(durationMonths != null ? { durationMonths } : {}),
-          ...(category === "MUSIC" && musicBrand ? { musicBrand } : {}),
-          ...(category === "WORK" && planType ? { planType } : {}),
-          ...(category === "WORK" && isPopular ? { isPopular: true } : {}),
-          referralEnabled: referral.referralEnabled,
-          referralPct: referral.referralEnabled ? referral.referralPct : 0,
-        },
+        // Metadata sıfırdan qurulur — CRM qiymət kilidi (crmPrice) köhnədən köçürülür.
+        metadata: keepCrmPrice(
+          {
+            category,
+            ...(typeof terms === "string" && terms.trim()
+              ? { terms: terms.trim() }
+              : {}),
+            ...(originalPriceAznCents != null ? { originalPriceAznCents } : {}),
+            ...(durationMonths != null ? { durationMonths } : {}),
+            ...(category === "MUSIC" && musicBrand ? { musicBrand } : {}),
+            ...(category === "WORK" && planType ? { planType } : {}),
+            ...(category === "WORK" && isPopular ? { isPopular: true } : {}),
+            referralEnabled: referral.referralEnabled,
+            referralPct: referral.referralEnabled ? referral.referralPct : 0,
+          },
+          existing?.metadata,
+        ),
         sortOrder: Number(sortOrder || 0),
       };
 

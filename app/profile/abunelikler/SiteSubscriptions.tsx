@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { AlertTriangle, ArrowRight, CalendarClock, ChevronDown, Gamepad2 } from "lucide-react";
+import { AlertTriangle, CalendarClock, ChevronDown } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { fmtManat } from "@/lib/format";
 import { withServiceFeeCents } from "@/lib/cartServiceFee";
@@ -8,20 +8,26 @@ import { backfillPlatformSubscriptionsForUser } from "@/lib/subscriptions";
 import { readPlatformMeta } from "@/lib/platformSubscriptions";
 import {
   DaysLeft,
+  LoginGuide,
+  ProblemLink,
   SubBrandIcon,
   daysLeftOf,
   fmtBakuDate,
+  problemMessage,
   subBrandOf,
+  type SiteCardSlot,
   type SubBrand,
 } from "@/components/profile/subscriptionUi";
 import AutoRenewToggle from "./AutoRenewToggle";
+import { serviceProductTitle } from "@/lib/serviceProductTitle";
 
 /**
  * Saytdan alınan abunəliklər (PS Plus / EA Play — cüzdandan avtomatik uzanma; saytdan alınmış streaming;
  * köhnə AI). /profile/abunelikler səhifəsi bunları üç yerə bölür (2026-11 redizayn):
- *   - `SiteActiveSubscriptions` — aktivlər, ən yuxarıda (CRM kartları ilə eyni görünüş),
+ *   - aktivlər — `siteCardSlots` ilə CRM kartlarının arasına, bitmə tarixinə görə bir siyahıya düzülür
+ *     (`AbunelikClient`); CRM söndürülübsə `SiteActiveSubscriptions` tək başına,
  *   - `PastSubscriptions` — hamısının bitmişləri, aşağıda bir yığılan blok (əvvəl hər növ üçün ayrıca idi),
- *   - `PsPlusPromo` — aktiv PS Plus yoxdursa ən aşağıda bir sətir (əvvəl boş blok CRM siyahısının üstündə idi).
+ *   - satdığımız bütün xidmətlər ən aşağıda — `ServiceCatalog` (ayrıca fayl; əvvəl yalnız "PS Plus və EA Play" sətri idi).
  * (2026-11-ə qədər ayrıca "Aktiv abunəliklər" səhifəsi idi — /profile/subscriptions indi yönləndirir.)
  */
 
@@ -32,6 +38,16 @@ const STATUS_LABEL: Record<string, string> = {
   CANCELED: "Ləğv edilib",
   PAUSED: "Dayandırılıb",
 };
+
+function parseTxMeta(raw: string | null): Record<string, unknown> {
+  if (!raw) return {};
+  try {
+    const v = JSON.parse(raw) as unknown;
+    return v && typeof v === "object" ? (v as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
 
 function daysUntil(d: Date): number {
   const ms = new Date(d).getTime() - Date.now();
@@ -45,6 +61,9 @@ type RenewableCard = {
   brand: SubBrand;
   title: string;
   detail: string | null;
+  /** PSN hesabı — "Problem var?" mesajı və giriş bələdçisi üçün */
+  psnLabel: string | null;
+  psnEmail: string | null;
   expiresAt: Date;
   months: number;
   autoRenew: boolean;
@@ -60,6 +79,9 @@ type StreamingCard = {
   title: string;
   detail: string;
   expiresAt: Date;
+  /** Sifariş CRM-ə ötürülüb (Netflix/Spotify) — CRM siyahısı yüklənəndə orada tam kart (giriş + uzatma) var,
+   *  bu kart dublikat olmasın deyə gizlənir. */
+  crmSynced: boolean;
 };
 
 export type SiteActiveCard = RenewableCard | StreamingCard;
@@ -68,7 +90,6 @@ export type SitePastRow = { id: string; title: string; range: string; status: st
 export type SiteSubscriptionsData = {
   active: SiteActiveCard[];
   past: SitePastRow[];
-  hasActivePsPlus: boolean;
   walletCents: number;
 };
 
@@ -121,6 +142,8 @@ export async function loadSiteSubscriptions(user: { id: string; walletBalance: n
       brand: isAi ? "ai" : s.serviceProduct.type === "EA_PLAY" ? "ea" : "playstation",
       title: s.serviceProduct.title,
       detail: s.psnAccount ? `PSN: ${s.psnAccount.label} (${s.psnAccount.psnEmail})` : null,
+      psnLabel: s.psnAccount?.label ?? null,
+      psnEmail: s.psnAccount?.psnEmail ?? null,
       expiresAt: s.expiresAt,
       months: s.durationMonths,
       autoRenew: s.autoRenew,
@@ -141,14 +164,17 @@ export async function loadSiteSubscriptions(user: { id: string; walletBalance: n
   const now = Date.now();
   for (const p of streamingPurchases) {
     const m = (p.serviceProduct?.metadata as Record<string, unknown> | null) ?? {};
+    const txMeta = parseTxMeta(p.metadata);
     const serviceKey = String(m.service ?? "");
     const label = STREAMING_SERVICE_LABELS[serviceKey] ?? serviceKey;
     const months = Number(m.durationMonths ?? 0);
     const seats = Number(m.seats ?? 1);
-    const title = p.serviceProduct?.title ?? "Streaming";
+    const title = (p.serviceProduct && serviceProductTitle(p.serviceProduct)) || "Streaming";
     const expiresAt = months > 0 ? addMonths(p.createdAt, months) : p.createdAt;
     if (expiresAt.getTime() <= now) {
-      past.push({ id: p.id, title: `${label} · ${title}`, range: range(p.createdAt, expiresAt), status: "EXPIRED", sortAt: expiresAt.getTime() });
+      // Netflix adı onsuz da xidməti daşıyır ("Netflix Standart (öz hesab) · 1 ay") — "Netflix Hesab · Netflix…" təkrarı olmasın
+      const pastTitle = label && !title.toLowerCase().startsWith(label.split(" ")[0].toLowerCase()) ? `${label} · ${title}` : title;
+      past.push({ id: p.id, title: pastTitle, range: range(p.createdAt, expiresAt), status: "EXPIRED", sortAt: expiresAt.getTime() });
       continue;
     }
     active.push({
@@ -158,6 +184,7 @@ export async function loadSiteSubscriptions(user: { id: string; walletBalance: n
       title,
       detail: `${seats} nəfər · ${months} ay`,
       expiresAt,
+      crmSynced: typeof txMeta.crmSyncedAt === "string" && txMeta.crmSyncedAt.length > 0,
     });
   }
 
@@ -167,32 +194,87 @@ export async function loadSiteSubscriptions(user: { id: string; walletBalance: n
   return {
     active,
     past,
-    hasActivePsPlus: active.some((c) => c.brand === "playstation" || c.brand === "ea"),
     walletCents: user.walletBalance,
   };
 }
 
 const cardCls = "honsell-glow-card rounded-3xl p-4 sm:p-5";
 
+export const siteCardAnchor = (id: string) => `abunelik-site-${id}`;
+
+function siteGuide(c: SiteActiveCard): string[] {
+  if (c.kind === "streaming") {
+    return [
+      "Giriş məlumatları sifarişdən sonra WhatsApp-a göndərilib.",
+      "Tapmırsan və ya işləmirsə, «Problem var?» düyməsi ilə bizə yaz.",
+    ];
+  }
+  if (c.brand === "ai") return [];
+  return [
+    `Konsolda ${c.psnLabel ? `«${c.psnLabel}»` : "öz"} PSN hesabınla daxil ol — ${c.title} həmin hesabda aktivdir.`,
+    `Oyunları PlayStation Store-da «${c.brand === "ea" ? "EA Play" : "PlayStation Plus"}» bölməsindən yüklə.`,
+  ];
+}
+
+/** Bir sayt abunəliyinin kartı (server). `AbunelikClient` bunu hazır node kimi CRM kartlarının arasına düzür. */
+export function SiteActiveCardView({ card: c, walletCents }: { card: SiteActiveCard; walletCents: number }) {
+  return (
+    <article id={siteCardAnchor(c.id)} className={`${cardCls} scroll-mt-28`}>
+      <div className="flex items-start gap-3">
+        <SubBrandIcon brand={c.brand} />
+        <div className="min-w-0 flex-1">
+          <h3 className="text-base font-black leading-tight text-zinc-900 dark:text-white sm:text-lg">{c.title}</h3>
+          {c.detail && <p className="mt-0.5 truncate text-sm text-zinc-500 dark:text-zinc-400">{c.detail}</p>}
+          <p className="mt-1.5 flex items-center gap-1.5 text-sm text-zinc-600 dark:text-zinc-400">
+            <CalendarClock className="h-4 w-4 shrink-0" aria-hidden />
+            Bitir: <span className="font-bold text-zinc-900 dark:text-white">{fmtBakuDate(c.expiresAt)}</span>
+          </p>
+        </div>
+        <DaysLeft {...daysLeftOf(daysUntil(c.expiresAt))} />
+      </div>
+      <div className="mt-4 space-y-3">
+        <div className="flex flex-wrap gap-2">
+          <ProblemLink
+            message={problemMessage({
+              title: c.title,
+              account: c.kind === "renewable" && c.psnEmail ? `PSN ${c.psnEmail}` : null,
+              endDate: fmtBakuDate(c.expiresAt),
+            })}
+          />
+        </div>
+        <LoginGuide steps={siteGuide(c)} />
+      </div>
+      {c.kind === "renewable" && <AutoRenewRow card={c} walletCents={walletCents} />}
+    </article>
+  );
+}
+
+/** Vahid siyahı üçün: hər sayt kartı + sıralama/xülasə məlumatı (node server-də render olunur). */
+export function siteCardSlots(data: SiteSubscriptionsData): SiteCardSlot[] {
+  return data.active.map((c) => ({
+    key: `site:${c.id}`,
+    daysLeft: daysUntil(c.expiresAt),
+    hideWhenCrmLoaded: c.kind === "streaming" && c.crmSynced,
+    summary: {
+      title: c.title,
+      daysLeft: daysUntil(c.expiresAt),
+      pending: false,
+      anchorId: siteCardAnchor(c.id),
+      renewable: c.kind === "renewable",
+      autoRenew: c.kind === "renewable" && c.autoRenew && data.walletCents >= c.renewCents,
+    },
+    node: <SiteActiveCardView card={c} walletCents={data.walletCents} />,
+  }));
+}
+
+/** CRM söndürülübsə (ABUNELIK_ENABLED=0) — yalnız sayt abunəlikləri. */
 export function SiteActiveSubscriptions({ data }: { data: SiteSubscriptionsData }) {
   if (data.active.length === 0) return null;
   return (
     <ul className="space-y-4">
       {data.active.map((c) => (
-        <li key={c.id} className={cardCls}>
-          <div className="flex items-start gap-3">
-            <SubBrandIcon brand={c.brand} />
-            <div className="min-w-0 flex-1">
-              <h3 className="text-base font-black leading-tight text-zinc-900 dark:text-white sm:text-lg">{c.title}</h3>
-              {c.detail && <p className="mt-0.5 truncate text-sm text-zinc-500 dark:text-zinc-400">{c.detail}</p>}
-              <p className="mt-1.5 flex items-center gap-1.5 text-sm text-zinc-600 dark:text-zinc-400">
-                <CalendarClock className="h-4 w-4 shrink-0" aria-hidden />
-                Bitir: <span className="font-bold text-zinc-900 dark:text-white">{fmtBakuDate(c.expiresAt)}</span>
-              </p>
-            </div>
-            <DaysLeft {...daysLeftOf(daysUntil(c.expiresAt))} />
-          </div>
-          {c.kind === "renewable" && <AutoRenewRow card={c} walletCents={data.walletCents} />}
+        <li key={c.id}>
+          <SiteActiveCardView card={c} walletCents={data.walletCents} />
         </li>
       ))}
     </ul>
@@ -253,28 +335,5 @@ export function PastSubscriptions({ rows }: { rows: SitePastRow[] }) {
         ))}
       </ul>
     </details>
-  );
-}
-
-/** Aktiv PS Plus yoxdursa — ən aşağıda bir sətir (boş blok əsas siyahının üstündə yer tuturdu). */
-export function PsPlusPromo() {
-  return (
-    <Link
-      href="/ps-plus"
-      className="group honsell-glow-card flex items-center gap-3 rounded-3xl px-4 py-3 sm:px-5"
-    >
-      <span
-        aria-hidden
-        className="grid h-10 w-10 shrink-0 place-items-center rounded-xl"
-        style={{ background: "#0070d1", color: "#ffffff" }}
-      >
-        <Gamepad2 className="h-5 w-5" />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block text-sm font-black text-zinc-900 dark:text-white">PS Plus və EA Play</span>
-        <span className="block text-xs text-zinc-500 dark:text-zinc-400">Saytdan alanda burada görünür və avtomatik uzanır</span>
-      </span>
-      <ArrowRight className="h-4 w-4 shrink-0 text-violet-600 transition group-hover:translate-x-0.5 dark:text-violet-300" aria-hidden />
-    </Link>
   );
 }

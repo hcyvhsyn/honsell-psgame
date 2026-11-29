@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requirePartnerKey } from "@/lib/partnerAuth";
 import { SITE_URL } from "@/lib/site";
+import { serviceProductTitle } from "@/lib/serviceProductTitle";
 
 export const dynamic = "force-dynamic";
 
@@ -100,7 +101,7 @@ export async function GET(req: Request) {
         createdAt: true,
         metadata: true,
         game: { select: { title: true } },
-        serviceProduct: { select: { title: true } },
+        serviceProduct: { select: { title: true, type: true, metadata: true } },
       },
     }),
   ]);
@@ -137,7 +138,7 @@ export async function GET(req: Request) {
               id: r.id,
               type: r.type,
               status: r.status,
-              title: r.game?.title ?? r.serviceProduct?.title ?? "Məhsul",
+              title: r.game?.title ?? (r.serviceProduct ? serviceProductTitle(r.serviceProduct) : null) ?? "Məhsul",
               amountAzn: Math.abs(r.amountAznCents) / 100,
               orderCode: typeof meta.orderCode === "string" ? meta.orderCode : null,
               paymentSource: typeof meta.paymentSource === "string" ? meta.paymentSource : null,

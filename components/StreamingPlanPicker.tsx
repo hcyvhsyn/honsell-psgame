@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { useCart } from "@/lib/cart";
 import { newPasswordValid } from "@/lib/accountPassword";
+import { fmtManat } from "@/lib/format";
 import {
   STREAMING_SERVICE_LABELS,
   streamingDeliveryMode,
@@ -77,6 +78,11 @@ export type PlanProduct = {
   priceAznCents: number;
   metadata: Record<string, unknown> | null;
   availableStock: number;
+  /**
+   * CRM-də aktiv abunəçinin uzatma qiyməti (`crmRenewalHintCents`) — yalnız Netflix öz hesab planında
+   * (NetflixAccountPlanCard) göstərilir və saytınkından ucuzdursa dolu olur.
+   */
+  renewalAznCents?: number | null;
 };
 
 type FeatureTone = "good" | "bad" | "warn" | "neutral";
@@ -936,6 +942,11 @@ function NetflixAccountPlanCard({
                 <span className="text-sm font-semibold text-zinc-300">₼</span>
                 <span className="text-xs text-zinc-500">/ {selected.m.durationMonths} ay</span>
               </div>
+              {selected.p.renewalAznCents != null && (
+                <p className="mt-1 text-xs tabular-nums text-zinc-500">
+                  Aktiv abunəçilər uzadanda: {fmtManat(selected.p.renewalAznCents)}
+                </p>
+              )}
 
               <div className="mt-3">
                 <PlanAddButton

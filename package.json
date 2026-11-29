@@ -21,6 +21,8 @@
     "test:phoneauth": "tsx scripts/phoneAuth.test.ts",
     "test:gametitle": "tsx scripts/gameTitle.test.ts",
     "test:crmrenewal": "tsx scripts/crmRenewal.test.ts",
+    "test:crmprice": "tsx scripts/crmSubscriptionPrice.test.ts",
+    "test:servicetitle": "tsx scripts/serviceProductTitle.test.ts",
     "seed:netflix-mock": "tsx scripts/seedNetflixMock.ts",
     "test:reelranking": "tsx scripts/reelRanking.test.ts",
     "clean:reeltitles": "tsx scripts/cleanReelTitles.ts",

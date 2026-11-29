@@ -85,6 +85,11 @@ ağır şəkillər** idi. Ölçmə: `/oyunlar` mobil — blur elementi 142 → 2
   PS Store TR adının sonundakı "PS4™ ve PS5™" kəsilir (platforma nişandadır), qalan "ve" → "və". `buildGameCard`,
   oyun səhifəsi (h1, səbət), flash deal və bannerlər işlədir. DB `title`-ı DƏYİŞMƏ — axtarış, sürüm qruplaşdırması
   və SEO meta xam adla işləyir.
+- **Xidmət paketinin adı müştəriyə `serviceProductTitle`** ([lib/serviceProductTitle.ts](lib/serviceProductTitle.ts), test
+  `npm run test:servicetitle`): DB `ServiceProduct.title` bəzən xam koddur ("NETFLIX_VVIP 1 ay" — admin cədvəli StreamingPlatform
+  sətri olmayan Netflix planına belə ad yazırdı, müştəri sifarişlərdə kodu görürdü, 2026-11). Netflix adı metadata-dan qurulur
+  ("Netflix Standart (öz hesab) · 1 ay"), qalanlarda xam kod oxunaqlı ada çevrilir. Sifarişlər, profil, Abunəliklərim, rəy,
+  CRM-in sayt hesabı görünüşü və checkout snapshot-u bunu işlədir — yeni müştəri görünüşündə də `.title`-ı birbaşa göstərmə.
 - **Valyuta UI-da `₼`**, "AZN" yox (cümlə içində "5 AZN-dən" kimi şəkilçili prozaya toxunulmur). Müraciət **"sən"**.
 - **Üzən AI düyməsi** (`AskAiFloat`, `.honsell-ai-float`): "Birlikdə tapaq" tooltip-i sessiyada bir dəfə, yalnız
   xl+. `globals.css`: səbət toast-ı açıq olanda gizlənir, `body[data-sticky-buy="1"]` olanda yuxarı qalxır.
@@ -101,10 +106,16 @@ ağır şəkillər** idi. Ölçmə: `/oyunlar` mobil — blur elementi 142 → 2
   `/profile/subscriptions` → `/profile/abunelikler` (e-poçtlar), `/profile/hediyye-kart` → `/profile/wallet#hediyye-kart`
   (admin çatdırılma e-poçtu), `/profile/accounts` → `/profile/profiles`. Yeni profil səhifəsi →
   [ProfilePageHeader](components/profile/ProfilePageHeader.tsx) + açıq/qaranlıq sinifləri birlikdə yaz.
-- **Abunəliklərim** (`/profile/abunelikler`, 2026-11 redizayn): sıra — saytdan alınan aktivlər
-  (`SiteActiveSubscriptions`, [SiteSubscriptions](app/profile/abunelikler/SiteSubscriptions.tsx), PS Plus/EA Play avtomatik
-  uzanma) → WhatsApp ilə alınanlar (`AbunelikClient mode="profile"`, ayrıca başlıq yoxdur) → bütün bitmişlər bir `<details>`
-  blokunda → aktiv PS Plus yoxdursa ən aşağıda bir sətir təklif. Kart qabığı **`honsell-glow-card`** (globals.css — navbar-ın
+- **Abunəliklərim** (`/profile/abunelikler`, 2026-11 redizayn): sıra — **xülasə** (`SubscriptionSummary`: ən təcili
+  abunəlik "Netflix 4 gün sonra bitir → Uzat" + saylar; "avtomatik uzanacaq" yalnız balans çatanda) → **BÜTÜN aktiv
+  abunəliklər bir siyahıda** — saytdan alınanlar ([SiteSubscriptions](app/profile/abunelikler/SiteSubscriptions.tsx)
+  `siteCardSlots` — server-də render olunmuş kart node-ları) + WhatsApp ilə alınanlar (CRM) `AbunelikClient mode="profile"`-da
+  qarışıq: hazırlananlar → aktivlər (ən tez bitən yuxarıda) → bitmişlər. CRM-ə ötürülmüş sayt sifarişinin kartı
+  (`metadata.crmSyncedAt`) CRM siyahısı yüklənəndə gizlənir — dublikat olmasın. Hər kartda **"Problem var?"** (hazır mətnli
+  WhatsApp: abunəlik, hesab, bitmə tarixi — şifrə YOX; `problemMessage`) və **"Necə daxil olum?"** (`crmLoginGuide` —
+  növə görə 2–4 addım, CRM aktivləşmə mesajlarına uyğun) → bütün bitmişlər bir `<details>` blokunda → ən aşağıda **"Yeni abunəlik" — satdığımız BÜTÜN xidmətlər** ([ServiceCatalog](app/profile/abunelikler/ServiceCatalog.tsx):
+  Netflix, Spotify, YouTube, Prime Video, HBO Max, PS Plus, EA Play). Saytda satılmayan xidmət (streaming üçün admin
+  "Saytda satılır" — `isStreamingSlugOpen`) bağlı səhifəyə yox, hazır mətnli WhatsApp-a aparır. Yeni xidmət = `SERVICES`-ə sətir. Kart qabığı **`honsell-glow-card`** (globals.css — navbar-ın
   bənövşəyi çərçivə + kölgəsi, blur-suz; `bg-*`/`border-*` ilə üst-üstə yazma). Ortaq hissələr
   [subscriptionUi](components/profile/subscriptionUi.tsx): brend ikonu, sağda iri "N gün qalıb". Yeniləmə düyməsi **"Uzat"**
   adlanır ("Yenilə" siyahını təzələyən düymə ilə qarışırdı); xidmət haqqı düymənin altında bir sətirdir — silmə.
@@ -199,6 +210,35 @@ Tək mənbə: [lib/streamingAccess.ts](lib/streamingAccess.ts) (client-safe). Ad
   sifarişində müştərinin e-poçtu və şifrəsi orada görünür.
 - Test: `npm run test:netflix` (əhatə, rejim, kod/slug, bulletlər).
 
+# Abunəlik qiymətləri CRM-dən (2026-11)
+
+⛔ **Streaming / music paketlərinin satış qiyməti CRM `/pricing`-dədir** — store admin-də yazılmır. Tək mənbə:
+[lib/crmSubscriptionPrice.ts](lib/crmSubscriptionPrice.ts) (saf, client-safe) + partner hissəsi
+[lib/crmSubscriptionPackages.ts](lib/crmSubscriptionPackages.ts). Test: `npm run test:crmprice`.
+
+| Yol | Nə edir |
+| --- | --- |
+| `GET /api/partner/subscription-packages` | CRM oxuyur: BÜTÜN `STREAMING` + music `PLATFORM` paketləri (WORK/AI yox, aktiv olmayanlar da) — `planKey`, `planLabel`, `months`, `seats`, `sellable`, `crm` |
+| `POST /api/partner/subscription-prices` | CRM yazır: `{ items: [{ id, key, newAznCents, activeAznCents }], release? }` → bir tranzaksiya → `revalidateSubscriptionPrices` |
+
+- **`newAzn` = saytın qiyməti** — `priceAznCents`-ə yazılır; vitrin, səbət, checkout, dəst kartları onu oxuyur (onlara
+  dəyişiklik lazım olmadı). **`activeAzn` = yalnız ipucu**: Netflix (otaq + öz hesab) və Spotify alış səhifəsində,
+  saytınkından ucuzdursa, "Aktiv abunəçilər uzadanda: X ₼" (`crmRenewalHintCents`). Ana səhifə vitrinində YOX (keş
+  forması dəyişmir). Profildən uzatmanın qiyməti onsuz da CRM-dən canlı gəlir (`quoteCrmRenewal`).
+- **`metadata.crmPrice` = kilid** (`{ key, newAznCents, activeAznCents, syncedAt }`): `/admin/streaming` cədvəlində xana
+  read-only + "CRM" nişanı, paket modalında və `/admin/music`-də qiymət sahələri bağlıdır; server də (`UPSERT_PRODUCT`,
+  `SAVE_PRICE_GRID`, köhnə `/api/admin/platforms`) gələn qiyməti / köhnə qiyməti yox sayır. `release` kilidi götürür
+  (qiymət qalır) → paket yenidən admin-dən redaktə olunur.
+- ⚠️ **Paket metadata-sını yazan HƏR admin yolu `crmPrice`-ı saxlamalıdır** — sıfırdan quranlar (`buildProductMetadata`,
+  music `UPSERT_PRODUCT`, platforms `UPSERT`) `keepCrmPrice` ilə, qalanları (`applyDerived`, `SET_SERVICE_*`, referal,
+  vitrin bayrağı) `...meta` yayaraq. Yeni yazma yolunda da — yoxsa kilid səssizcə itir və admin qiyməti satılır.
+- **`isActive` store admin-in qərarıdır** — CRM ona toxunmur. Cədvəldə CRM xanası "söndür" / "satışa qaytar" ilə
+  satışdan çıxır / qayıdır (boş xana = `isActive=false`, əvvəlki kimi).
+- Keş: `revalidateSubscriptionPrices` ([lib/revalidate.ts](lib/revalidate.ts)) — "home" + "service-bundles" tag-ları,
+  `/streaming/*`, `/music/*` (Spotify ISR-dir). Yalnız material dəyişiklikdə (qiymət / CRM qiyməti / release) — eyni
+  dəyərlə təkrar sinxron keşi pozmur. Music admin də indi "home" tag-ını təmizləyir (əvvəl yalnız path idi).
+- Cavab / body formasını dəyişəndə CRM tərəfini də yenilə — CRM bu müqaviləyə görə yazılıb.
+
 # Minimum sifariş məbləği
 
 [lib/cartLimits.ts](lib/cartLimits.ts) → `MIN_ORDER_AZN` (hazırda **20**). **Yalnız PlayStation
@@ -231,6 +271,7 @@ yazanda da əlavə et:
 | --- | --- |
 | Səbət (kart, Apple/Google Pay, taksit, cüzdan, referal) | [checkout/route.ts](app/api/cart/checkout/route.ts) |
 | CRM abunəlik yeniləməsi (profil → Abunəliklərim, kart) | `renewalCharge` ([lib/abunelik/charge.ts](lib/abunelik/charge.ts)) — UI və server eyni funksiya |
+| CRM abunəliyinin balansdan avtomatik uzadılması | `walletRenewalCharge` ([lib/abunelik/autoRenewShared.ts](lib/abunelik/autoRenewShared.ts)) — 5 ₼ minimumu yoxdur |
 | PS Plus / EA Play cüzdandan avto-yeniləmə | [cron/subscriptions](app/api/cron/subscriptions/route.ts) (xatırlatma/“balans çatmır” da qiymət+haqq ilə) |
 | Birbaşa alış (`/api/services/checkout`, `/api/games/[id]/purchase`) — UI çağırmır | route-ların özündə |
 | Qutu açılışı (cüzdan) | `openLootBox` ([lib/lootBoxes.ts](lib/lootBoxes.ts)) |
@@ -1153,7 +1194,8 @@ daxil olmuş istifadəçini profilə yönləndirir. Giriş səhifəsində "Whats
 | UI | [components/abunelik/AbunelikClient.tsx](components/abunelik/AbunelikClient.tsx) (`mode="profile" \| "login"`) |
 | CRM klienti + CRM-ə ötürmə | [lib/crmRenewals.ts](lib/crmRenewals.ts) |
 | Ödəniş tamamlanması | [lib/crmRenewalCheckout.ts](lib/crmRenewalCheckout.ts) + [lib/epointCheckoutDispatch.ts](lib/epointCheckoutDispatch.ts) |
-| API | `app/api/abunelik/{otp/send,otp/verify,subscriptions,renew}` |
+| API | `app/api/abunelik/{otp/send,otp/verify,subscriptions,renew,auto-renew}` |
+| Balansdan avtomatik uzatma | [lib/abunelik/autoRenew.ts](lib/abunelik/autoRenew.ts) (cron) + [autoRenewShared.ts](lib/abunelik/autoRenewShared.ts) (saf qaydalar) |
 | CRM → nəticə | `POST /api/partner/crm-renewals/complete` |
 | Admin | `/admin/crm-renewals` (CRM-ə yenidən göndər, Tamamlandı/Uğursuz, Cüzdana qaytar) |
 | Test | `npm run test:crmrenewal`; lokal Epoint callback: `scripts/epointSimulateResult.ts` |
@@ -1204,7 +1246,26 @@ daxil olmuş istifadəçini profilə yönləndirir. Giriş səhifəsində "Whats
   `crmSyncError` daşıyır və "Hamısını CRM-ə yenidən göndər" (`crm-retry`) onu da götürür (idempotent).
 - `FAILED` = CRM uzatmadı (məs. slot arada boşaldılıb) → müştəriyə geri ödəniş: "Cüzdana qaytar" CRM qiyməti +
   xidmət haqqını (xidmət verilmədi; haqq ödənişin metadata-sından, köhnələrdə 0; round-up onsuz da cüzdandadır) bir
-  dəfə yazır; kart geri ödənişi Epoint kabinetindən.
+  dəfə yazır; kart geri ödənişi Epoint kabinetindən. Qaytarma tək yerdədir: `refundCrmRenewalToWallet`
+  ([lib/crmRenewalRefund.ts](lib/crmRenewalRefund.ts)).
+- **Balansdan avtomatik uzatma** (2026-11, PS Plus-dakı kimi): kartda "Balansdan avtomatik uzat" açarı + müddət →
+  `POST /api/abunelik/auto-renew` (yalnız sübut olunmuş nömrənin, CRM-də uzatma seçimi olan abunəliyi; pul tutmur) →
+  `CrmAutoRenew` (`userId + ref` unikal). Gündəlik `/api/cron/subscriptions` 4-cü addımı `runCrmAutoRenewals`
+  ([lib/abunelik/autoRenew.ts](lib/abunelik/autoRenew.ts)): bitməyə **4 gün** qalmış (CRM-in ilk xatırlatmasından —
+  3 gün — əvvəl; balans çatmırsa hər gün, bitəndən sonra da 3 gün) CRM-dən quote → balansdan qiymət + 3% (atomik
+  `walletBalance >= məbləğ` şərti ilə) → `Transaction` `CRM_RENEWAL` (metadata `flow: "crm-renewal"`, `gateway: "wallet"`)
+  + `CrmRenewalOrder` `paymentSource: "WALLET"` → kartla eyni `pushCrmRenewalToCrm`. CRM-ə `paymentSource` sifarişdən
+  gedir (WALLET → CRM bank sətri yazmır: pul balansa yüklənəndə gəlib). Eyni dövr iki dəfə tutulmur (`renewedForEnd`
+  claim-i + açıq PENDING sifariş yoxlaması). Hesab bloklanıbsa / nömrə artıq bu hesaba bağlı deyilsə / CRM abunəliyi
+  göstərmirsə avtomatik uzatma söndürülür. WALLET sifarişi `FAILED` olanda pul balansa **özü** qayıdır
+  (`autoRefundWalletOrder` — sinxron CRM cavabı və `crm-renewals/complete`). Family/NI/PS-in CRM ödəniş tarixçəsi bank
+  sətrindən gəlir — balans ödənişi orada yoxdursa `applySiteCharges` "Balansdan" nişanı ilə əlavə edir.
+  Açar dəyişəndə (və cron söndürəndə) CRM-ə `pushStoreAutoRenewFlag` gedir — CRM o abunəliyə bitiş sualı göndərmir.
+- **"Bitişdə nə edək?"** (Netflix kabineti / Family kartında, `RenewalPlanControl`): Davam edəcəm / Xəbərdarlıq
+  istəyirəm / Davam etməyəcəm → `POST /api/abunelik/renewal-intent` → CRM `POST /api/partner/renewal-intent`. CRM-in
+  WhatsApp sualı ("1 / 2 / 3", CRM `lib/renewal-question/`) ilə EYNİ nəticə — Kanban niyyəti; "davam edəcəm" deyənə üç
+  xəbərdarlıq yox, bitmə günü yalnız ödəniş linki gedir. Seçim yalnız CRM `renewalPlan` göndərəndə görünür (SLOT/FAMILY,
+  bitməmiş) və avtomatik uzatma açıq olanda gizlənir. Saytdan seçəndə WhatsApp mesajı getmir.
 - **WhatsApp birbaşa giriş linki:** CRM yazan hər müştəri üçün 7 gündə bir `POST /api/partner/abunelik-link` ilə link istəyir →
   `/abunelik/giris?t=<token>` (24 saat, `createLinkToken`, `k: "link"`). Route müştərini `loginByPhone` ilə nömrəyə
   bağlı sayt hesabına daxil edir və tokensiz `/profile/abunelikler`-ə yönləndirir (abunəliyi olmayan müştəri — CRM

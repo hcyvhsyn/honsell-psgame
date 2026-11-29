@@ -5,6 +5,8 @@ import { requireAdmin } from "@/lib/auth";
 import { DEFAULT_STREAMING_PLATFORMS } from "@/lib/streamingPlatforms";
 import { isValidSpotifyPlanTier } from "@/lib/platformSubscriptions";
 import { Prisma } from "@/lib/generated/prisma/client";
+import { isCrmPriced, keepCrmPrice } from "@/lib/crmSubscriptionPrice";
+import { revalidateHome } from "@/lib/revalidate";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -55,6 +57,8 @@ async function ensureDefaultMusicPlatforms() {
 }
 
 async function revalidateMusic(code?: string) {
+  // Ana səhifənin Spotify vitrini `unstable_cache`-dədir (tag "home") — `revalidatePath("/")` onu təmizləmir.
+  revalidateHome();
   revalidatePath("/");
   revalidatePath("/music");
   if (!code) return;
@@ -159,25 +163,45 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: "Platforma seçilməlidir." }, { status: 400 });
       }
 
-      const priceAzn = Number(body.priceAzn);
-      if (!Number.isFinite(priceAzn) || priceAzn <= 0) {
-        return NextResponse.json({ error: "Qiymət düzgün deyil." }, { status: 400 });
-      }
+      const current =
+        typeof id === "string"
+          ? await prisma.serviceProduct.findUnique({
+              where: { id },
+              select: { imageUrl: true, metadata: true, priceAznCents: true },
+            })
+          : null;
+      // CRM qiymətli paket (metadata.crmPrice): qiymət və köhnə qiymət YALNIZ CRM-dən gəlir — gələn
+      // dəyərlər yox sayılır (yoxlanmır da, yoxsa ad/aktivlik saxlanmazdı), mövcudlar qalır.
+      const crmLocked = Boolean(current && isCrmPriced(current.metadata));
 
+      const priceAzn = Number(body.priceAzn);
       const originalPriceAznRaw = body.originalPriceAzn;
       const originalPriceAzn =
         originalPriceAznRaw === "" || originalPriceAznRaw == null ? null : Number(originalPriceAznRaw);
-      if (originalPriceAzn != null) {
-        if (!Number.isFinite(originalPriceAzn) || originalPriceAzn <= 0) {
-          return NextResponse.json({ error: "Köhnə qiymət düzgün deyil." }, { status: 400 });
+      if (!crmLocked) {
+        if (!Number.isFinite(priceAzn) || priceAzn <= 0) {
+          return NextResponse.json({ error: "Qiymət düzgün deyil." }, { status: 400 });
         }
-        if (originalPriceAzn <= priceAzn) {
-          return NextResponse.json(
-            { error: "Köhnə qiymət hazırkı qiymətdən böyük olmalıdır." },
-            { status: 400 },
-          );
+        if (originalPriceAzn != null) {
+          if (!Number.isFinite(originalPriceAzn) || originalPriceAzn <= 0) {
+            return NextResponse.json({ error: "Köhnə qiymət düzgün deyil." }, { status: 400 });
+          }
+          if (originalPriceAzn <= priceAzn) {
+            return NextResponse.json(
+              { error: "Köhnə qiymət hazırkı qiymətdən böyük olmalıdır." },
+              { status: 400 },
+            );
+          }
         }
       }
+      const currentOpc = Number(metadataObject(current?.metadata).originalPriceAznCents);
+      const originalPriceAznCents = crmLocked
+        ? Number.isFinite(currentOpc) && currentOpc > 0
+          ? currentOpc
+          : null
+        : originalPriceAzn != null
+          ? Math.round(originalPriceAzn * 100)
+          : null;
 
       const durationRaw = body.durationMonths;
       const durationMonths =
@@ -203,29 +227,26 @@ export async function POST(req: Request) {
         String(title ?? "").trim() ||
         `${platform?.label ?? brand}${durationMonths ? ` ${durationMonths} ay` : ""}`;
 
-      const current =
-        typeof id === "string"
-          ? await prisma.serviceProduct.findUnique({ where: { id }, select: { imageUrl: true } })
-          : null;
-
-      const metadata: Record<string, unknown> = {
-        category: "MUSIC",
-        musicBrand: brand,
-        ...(durationMonths != null ? { durationMonths } : {}),
-        ...(terms ? { terms } : {}),
-        ...(originalPriceAzn != null
-          ? { originalPriceAznCents: Math.round(originalPriceAzn * 100) }
-          : {}),
-        ...(planTier ? { planTier } : {}),
-        ...(accountSlots != null ? { accountSlots } : {}),
-      };
+      // ⚠️ Metadata sıfırdan qurulur — CRM qiymət kilidi (crmPrice) köhnədən köçürülməlidir.
+      const metadata: Record<string, unknown> = keepCrmPrice(
+        {
+          category: "MUSIC",
+          musicBrand: brand,
+          ...(durationMonths != null ? { durationMonths } : {}),
+          ...(terms ? { terms } : {}),
+          ...(originalPriceAznCents != null ? { originalPriceAznCents } : {}),
+          ...(planTier ? { planTier } : {}),
+          ...(accountSlots != null ? { accountSlots } : {}),
+        },
+        current?.metadata,
+      );
 
       const payload = {
         type: "PLATFORM",
         title: autoTitle,
         description: typeof description === "string" ? description : null,
         imageUrl: current?.imageUrl ?? null,
-        priceAznCents: Math.round(priceAzn * 100),
+        priceAznCents: crmLocked && current ? current.priceAznCents : Math.round(priceAzn * 100),
         isActive: Boolean(isActive),
         metadata: metadata as Prisma.InputJsonValue,
         sortOrder: Number(sortOrder || 0),

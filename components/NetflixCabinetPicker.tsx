@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Check, ShoppingCart, Users } from "lucide-react";
 import { useCart } from "@/lib/cart";
+// Faylın öz `fmtManat`-ı "₼"-suzdur — ipucu sətri lib/format-ın "12.00 ₼" formatını işlədir.
+import { fmtManat as fmtManatSign } from "@/lib/format";
 import { TermsModal, netflixTheme, resolveTerms } from "@/components/StreamingPlanPicker";
 import type { VariantFeature } from "@/lib/streamingVariants";
 
@@ -22,6 +24,11 @@ export type NetflixCabinetProduct = {
   imageUrl: string | null;
   priceAznCents: number;
   metadata: Record<string, unknown> | null;
+  /**
+   * CRM-də aktiv abunəçinin uzatma qiyməti (`crmRenewalHintCents`) — yalnız saytınkından ucuzdursa
+   * dolu; seçilmiş paketin qiymətinin altında solğun sətir. Netflix-dən başqa xidmətlər ötürmür.
+   */
+  renewalAznCents?: number | null;
 };
 
 type Row = NetflixCabinetProduct & { code: string; seats: number; months: number };
@@ -297,6 +304,11 @@ export default function NetflixCabinetPicker({
                   <span className="text-emerald-600 dark:text-emerald-400"> · {fmtSaving(selected.savingCents)} ₼ qənaət</span>
                 )}
               </p>
+              {selected.renewalAznCents != null && (
+                <p className="mt-1 text-xs tabular-nums text-zinc-500">
+                  Aktiv abunəçilər uzadanda: {fmtManatSign(selected.renewalAznCents)}
+                </p>
+              )}
             </>
           )}
         </div>

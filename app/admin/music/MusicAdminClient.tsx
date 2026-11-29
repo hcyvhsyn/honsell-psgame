@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { uploadAdminImage } from "@/lib/uploadImageClient";
 import { Loader2, Plus, Edit2, Upload, X, Trash2, Check, Pencil } from "lucide-react";
 import { useDialog } from "@/lib/dialogs";
+import { CRM_PRICE_LOCK_NOTE, readCrmPrice } from "@/lib/crmSubscriptionPrice";
 
 type Product = {
   id: string;
@@ -92,6 +93,11 @@ export default function MusicAdminClient() {
   const [editForm, setEditForm] = useState<Record<string, string | number | boolean>>({});
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  // CRM qiymətli paket (metadata.crmPrice): qiymət sahələri read-only — server də gələn qiyməti yox sayır.
+  const editingCrm = useMemo(() => {
+    const p = editingId && editingId !== "NEW" ? products.find((x) => x.id === editingId) : null;
+    return p ? readCrmPrice(p.metadata) : null;
+  }, [editingId, products]);
 
   // Inline qiymət
   const [priceEditId, setPriceEditId] = useState<string | null>(null);
@@ -739,6 +745,7 @@ export default function MusicAdminClient() {
                   const err = rowError?.id === p.id ? rowError.msg : null;
                   const hasDiscount = m.originalPriceAznCents != null;
                   const imgBusy = uploadingProductImage === p.id;
+                  const crm = readCrmPrice(p.metadata);
                   return (
                     <div key={p.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3">
                       <div className="flex items-center gap-2">
@@ -800,7 +807,21 @@ export default function MusicAdminClient() {
                       </div>
 
                       <div className="flex min-w-[200px] items-center gap-2">
-                        {editing ? (
+                        {crm ? (
+                          // Qiymət CRM /pricing-dən gəlir — burada redaktə olunmur.
+                          <span
+                            title={`${CRM_PRICE_LOCK_NOTE}${
+                              crm.activeAznCents != null ? ` · aktiv abunəçi: ${(crm.activeAznCents / 100).toFixed(2)} AZN` : ""
+                            }`}
+                            className="inline-flex items-center gap-2 px-2 py-1"
+                          >
+                            <span className="tabular-nums font-semibold text-zinc-900">{(p.priceAznCents / 100).toFixed(2)} AZN</span>
+                            {hasDiscount && (
+                              <span className="text-xs text-zinc-500 line-through">{((m.originalPriceAznCents as number) / 100).toFixed(2)}</span>
+                            )}
+                            <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-bold text-sky-700">CRM</span>
+                          </span>
+                        ) : editing ? (
                           <>
                             <label className="flex flex-col gap-0.5">
                               <span className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500">Satış qiyməti</span>
@@ -1052,11 +1073,13 @@ export default function MusicAdminClient() {
 
               <div className="grid grid-cols-2 gap-3">
                 <label className="block text-sm">
-                  Qiymət (AZN)
+                  Qiymət (AZN){editingCrm ? " · CRM" : ""}
                   <input
                     type="number"
                     step="0.01"
-                    className="mt-1 w-full rounded border border-admin-line bg-admin-card px-3 py-2 text-zinc-900"
+                    disabled={Boolean(editingCrm)}
+                    title={editingCrm ? CRM_PRICE_LOCK_NOTE : undefined}
+                    className="mt-1 w-full rounded border border-admin-line bg-admin-card px-3 py-2 text-zinc-900 disabled:cursor-not-allowed disabled:opacity-60"
                     value={String(editForm.priceAzn || "")}
                     onChange={(e) => setEditForm({ ...editForm, priceAzn: e.target.value })}
                   />
@@ -1067,11 +1090,21 @@ export default function MusicAdminClient() {
                     type="number"
                     step="0.01"
                     placeholder="məs: 12.00"
-                    className="mt-1 w-full rounded border border-admin-line bg-admin-card px-3 py-2 text-zinc-900"
+                    disabled={Boolean(editingCrm)}
+                    title={editingCrm ? CRM_PRICE_LOCK_NOTE : undefined}
+                    className="mt-1 w-full rounded border border-admin-line bg-admin-card px-3 py-2 text-zinc-900 disabled:cursor-not-allowed disabled:opacity-60"
                     value={String(editForm.originalPriceAzn ?? "")}
                     onChange={(e) => setEditForm({ ...editForm, originalPriceAzn: e.target.value })}
                   />
                 </label>
+                {editingCrm && (
+                  <p className="col-span-2 text-[11px] leading-relaxed text-zinc-500">
+                    {CRM_PRICE_LOCK_NOTE}.
+                    {editingCrm.activeAznCents != null
+                      ? ` Aktiv abunəçi uzadanda: ${(editingCrm.activeAznCents / 100).toFixed(2)} AZN.`
+                      : ""}
+                  </p>
+                )}
               </div>
 
               <label className="flex items-center gap-2 rounded-lg border border-admin-line bg-admin-card p-3 text-sm">

@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { serviceProductTitle } from "@/lib/serviceProductTitle";
 
 /** Testimonial.platform üçün icazə verilən kobud kateqoriyalar. */
 export type TestimonialPlatform =
@@ -50,7 +51,7 @@ export async function getUserPurchasedProducts(userId: string): Promise<Purchase
       orderBy: { createdAt: "desc" },
       select: {
         game: { select: { title: true, store: true } },
-        serviceProduct: { select: { title: true, type: true } },
+        serviceProduct: { select: { title: true, type: true, metadata: true } },
       },
     })
     .catch(() => []);
@@ -64,7 +65,7 @@ export async function getUserPurchasedProducts(userId: string): Promise<Purchase
       title = row.game.title;
       platform = row.game.store === "EPIC" ? "EPIC_GAMES" : "GAME";
     } else if (row.serviceProduct?.title) {
-      title = row.serviceProduct.title;
+      title = serviceProductTitle(row.serviceProduct) || row.serviceProduct.title;
       platform = serviceTypeToPlatform(row.serviceProduct.type);
     }
 
@@ -103,7 +104,7 @@ export async function getUserReviewablePurchases(userId: string): Promise<Review
         id: true,
         amountAznCents: true,
         game: { select: { title: true, store: true } },
-        serviceProduct: { select: { title: true, type: true } },
+        serviceProduct: { select: { title: true, type: true, metadata: true } },
       },
     })
     .catch(() => []);
@@ -129,7 +130,7 @@ export async function getUserReviewablePurchases(userId: string): Promise<Review
       title = row.game.title;
       platform = row.game.store === "EPIC" ? "EPIC_GAMES" : "GAME";
     } else if (row.serviceProduct?.title) {
-      title = row.serviceProduct.title;
+      title = serviceProductTitle(row.serviceProduct) || row.serviceProduct.title;
       platform = serviceTypeToPlatform(row.serviceProduct.type);
     }
     if (!title) continue;

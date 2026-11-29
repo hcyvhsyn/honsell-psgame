@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { useCart, type PlatformAccountCredential } from "@/lib/cart";
+import { fmtManat } from "@/lib/format";
 import SpotifyAccountsModal from "@/components/SpotifyAccountsModal";
 import {
   SPOTIFY_PLAN_LABELS,
@@ -32,6 +33,8 @@ type Product = {
   imageUrl: string | null;
   priceAznCents: number;
   metadata: Record<string, unknown> | null;
+  /** CRM-də aktiv abunəçinin uzatma qiyməti (`crmRenewalHintCents`) — saytınkından ucuzdursa dolu. */
+  renewalAznCents?: number | null;
 };
 
 type ServiceInfo = {
@@ -132,10 +135,6 @@ function readMeta(p: Product): PlanMeta | null {
         ? Math.round(((originalPriceAznCents - p.priceAznCents) / originalPriceAznCents) * 100)
         : 0,
   };
-}
-
-function fmtManat(cents: number) {
-  return `${(cents / 100).toFixed(2)} ₼`;
 }
 
 function monthLabel(months: number | null) {
@@ -485,6 +484,11 @@ export default function SpotifyPlanPicker({
                         {perMonth != null && (
                           <p className="mt-1 text-xs font-semibold text-zinc-400">
                             Aylıq {perMonth.toFixed(2)} ₼
+                          </p>
+                        )}
+                        {product.renewalAznCents != null && (
+                          <p className="mt-1 text-xs tabular-nums text-zinc-500">
+                            Aktiv abunəçilər uzadanda: {fmtManat(product.renewalAznCents)}
                           </p>
                         )}
                       </div>

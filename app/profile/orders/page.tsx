@@ -14,6 +14,7 @@ import CopyableField from "@/components/CopyableField";
 import OrderReviewButton from "@/components/OrderReviewButton";
 import ProfilePageHeader from "@/components/profile/ProfilePageHeader";
 import { displayGameTitle } from "@/lib/gameTitle";
+import { serviceProductTitle } from "@/lib/serviceProductTitle";
 
 /** Xam status enum-u ("SUCCESS") müştəriyə göstərilirdi — azərbaycanca ad + rəng. */
 const ORDER_STATUS: Record<string, { label: string; className: string }> = {
@@ -47,7 +48,7 @@ export default async function OrdersPage() {
     metadata: string | null;
     gameId: string | null;
     game: { id: string; title: string; imageUrl: string | null; platform: string | null; productType: string } | null;
-    serviceProduct?: { title: string; type: string } | null;
+    serviceProduct?: { title: string; type: string; metadata: unknown } | null;
     serviceCode?: { code: string } | null;
     psnAccount: { id: string; label: string; psnEmail: string } | null;
   };
@@ -63,7 +64,7 @@ export default async function OrdersPage() {
           select: { id: true, title: true, imageUrl: true, platform: true, productType: true },
         },
         serviceProduct: {
-          select: { title: true, type: true },
+          select: { title: true, type: true, metadata: true },
         },
         serviceCode: {
           select: { code: true },
@@ -165,7 +166,9 @@ export default async function OrdersPage() {
             // gameId qoyulub — başlıq həm xidmət, həm oyun adına fallback etsin.
             const displayTitle = r.game?.title
               ? displayGameTitle(r.game.title)
-              : r.serviceProduct?.title ?? "Silinmiş məhsul";
+              : r.serviceProduct
+                ? serviceProductTitle(r.serviceProduct) || "Xidmət"
+                : "Silinmiş məhsul";
             return (
             <li
               key={r.id}

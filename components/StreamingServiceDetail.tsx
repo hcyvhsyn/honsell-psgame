@@ -26,6 +26,7 @@ import { getDbStreamingSlug, getPublicStreamingSlug } from "@/lib/streamingPlatf
 import { loadDbStreamingTiers } from "@/lib/streamingDbGroups";
 import { ACCESS_MODE_META, accessModeFromSelection } from "@/lib/streamingAccess";
 import { isSellableServiceProduct } from "@/lib/storeScope";
+import { crmRenewalHintCents } from "@/lib/crmSubscriptionPrice";
 import type { StreamingGroupChoice } from "@/lib/streamingGroups";
 import { NETFLIX_GROUP_CODE } from "@/lib/streamingAccess";
 import { buildNetflixShowcase } from "@/lib/homeSubscriptionShowcase";
@@ -550,6 +551,8 @@ export default async function StreamingServiceDetail({
                 imageUrl: p.imageUrl,
                 priceAznCents: p.priceAznCents,
                 metadata: (p.metadata as Record<string, unknown> | null) ?? null,
+                // CRM-in aktiv abunəçi qiyməti (yalnız Netflix/Spotify, saytınkından ucuzdursa) — ipucu sətri.
+                renewalAznCents: crmRenewalHintCents(p),
               }))}
           />
         ) : landingMode ? (
@@ -611,6 +614,8 @@ export default async function StreamingServiceDetail({
               priceAznCents: p.priceAznCents,
               metadata: pickerMetaFor(p),
               availableStock: p._count.codes,
+              // Netflix öz hesab planı (NetflixAccountPlanCard) göstərir; qalan xidmətlərdə null-dur.
+              renewalAznCents: crmRenewalHintCents(p),
             }))}
           />
         )}

@@ -1,0 +1,231 @@
+/**
+ * CRM abunəlik qiymətləri — saf qaydalar (metadata.crmPrice, partner API forması, body validasiyası).
+ * Səhv olsa ya kilid admin redaktəsində səssizcə itir, ya CRM-in yazdığı qiymət səhv paketə düşür,
+ * ya da CRM müqaviləyə uyğun body göndərəndə 400 alır.
+ *
+ * İşə salmaq: npm run test:crmprice
+ */
+import assert from "node:assert/strict";
+import {
+  crmRenewalHintCents,
+  isCrmPriceablePackage,
+  isCrmPriced,
+  keepCrmPrice,
+  readCrmPrice,
+} from "@/lib/crmSubscriptionPrice";
+import {
+  buildStorePackage,
+  compareStorePackages,
+  parseSubscriptionPricesBody,
+  type PackagePlatformRow,
+} from "@/lib/crmSubscriptionPackages";
+
+const crmPrice = { key: "NETFLIX_EVIMD:2:3", newAznCents: 3000, activeAznCents: 2500, syncedAt: "2026-11-29T10:00:00.000Z" };
+
+// ─── metadata.crmPrice ──────────────────────────────────────────────────────
+assert.deepEqual(readCrmPrice({ crmPrice }), crmPrice);
+assert.equal(readCrmPrice({ crmPrice: { ...crmPrice, activeAznCents: null } })?.activeAznCents, null);
+assert.equal(readCrmPrice({}), null);
+assert.equal(readCrmPrice(null), null);
+assert.equal(readCrmPrice({ crmPrice: { key: "x", newAznCents: 0 } }), null, "0 qiymət kilid deyil");
+assert.equal(readCrmPrice({ crmPrice: "3000" }), null);
+assert.equal(isCrmPriced({ service: "NETFLIX_EVIMD", crmPrice }), true);
+assert.equal(isCrmPriced({ service: "NETFLIX_EVIMD" }), false);
+
+// Admin metadata-nı sıfırdan qurur → kilid köhnədən qayıtmalıdır, qalan yeni sahələr toxunulmaz.
+assert.deepEqual(keepCrmPrice({ service: "HBO_MAX", seats: 2 }, { service: "OLD", crmPrice }), {
+  service: "HBO_MAX",
+  seats: 2,
+  crmPrice,
+});
+assert.deepEqual(keepCrmPrice({ a: 1 }, { b: 2 }), { a: 1 });
+assert.deepEqual(keepCrmPrice({ a: 1 }, null), { a: 1 });
+
+// ─── Əhatə: STREAMING + music PLATFORM, WORK/AI yox ─────────────────────────
+assert.equal(isCrmPriceablePackage("STREAMING", { service: "HBO_MAX" }), true);
+assert.equal(isCrmPriceablePackage("STREAMING", null), true);
+assert.equal(isCrmPriceablePackage("PLATFORM", { category: "MUSIC", musicBrand: "SPOTIFY_PREMIUM" }), true);
+assert.equal(isCrmPriceablePackage("PLATFORM", { musicBrand: "YOUTUBE_PREMIUM" }), true);
+assert.equal(isCrmPriceablePackage("PLATFORM", { category: "WORK", planType: "CAREER" }), false);
+assert.equal(isCrmPriceablePackage("PLATFORM", { category: "AI" }), false);
+assert.equal(isCrmPriceablePackage("PLATFORM", { category: "WORK", musicBrand: "SPOTIFY" }), false);
+assert.equal(isCrmPriceablePackage("PLATFORM", {}), false);
+assert.equal(isCrmPriceablePackage("PS_PLUS", { durationMonths: 1 }), false);
+
+// ─── Uzatma ipucu: yalnız Netflix / Spotify və yalnız ucuzdursa ─────────────
+const netflix = (meta: Record<string, unknown>, price = 3000) => ({
+  type: "STREAMING",
+  priceAznCents: price,
+  metadata: { service: "NETFLIX_EVIMD", ...meta },
+});
+assert.equal(crmRenewalHintCents(netflix({ crmPrice })), 2500);
+assert.equal(crmRenewalHintCents(netflix({ crmPrice: { ...crmPrice, activeAznCents: null } })), null);
+assert.equal(crmRenewalHintCents(netflix({ crmPrice: { ...crmPrice, activeAznCents: 3000 } })), null, "bərabər → ipucu yox");
+assert.equal(crmRenewalHintCents(netflix({ crmPrice: { ...crmPrice, activeAznCents: 3500 } })), null, "baha → ipucu yox");
+assert.equal(crmRenewalHintCents(netflix({})), null);
+assert.equal(
+  crmRenewalHintCents({ type: "STREAMING", priceAznCents: 3000, metadata: { service: "HBO_MAX_PAYLASIMLI_STANDART", crmPrice } }),
+  null,
+  "HBO Max — sayt sifarişi CRM-dən uzadılmır",
+);
+assert.equal(
+  crmRenewalHintCents({
+    type: "PLATFORM",
+    priceAznCents: 3000,
+    metadata: { category: "MUSIC", musicBrand: "SPOTIFY_PREMIUM", planTier: "INDIVIDUAL", crmPrice },
+  }),
+  2500,
+);
+assert.equal(
+  crmRenewalHintCents({ type: "PLATFORM", priceAznCents: 3000, metadata: { category: "MUSIC", musicBrand: "YOUTUBE_PREMIUM", crmPrice } }),
+  null,
+);
+
+// ─── GET /api/partner/subscription-packages forması ────────────────────────
+const platforms = new Map<string, PackagePlatformRow>(
+  [
+    { code: "NETFLIX", label: "Netflix", parentCode: null, accessMode: null, tierName: "" },
+    // Köhnə mühit: Netflix planının DB sütunları boşdur — resolvePlatformGroup koddan tanıyır.
+    { code: "NETFLIX_EVIMD", label: "Netflix Evimdə", parentCode: null, accessMode: null, tierName: "" },
+    { code: "NETFLIX_VVIP", label: "Netflix Hesab", parentCode: null, accessMode: null, tierName: "" },
+    { code: "HBO_MAX", label: "HBO Max", parentCode: null, accessMode: null, tierName: "" },
+    { code: "HBO_MAX_PAYLASIMLI_STANDART", label: "HBO Max Standart", parentCode: "HBO_MAX", accessMode: "SHARED", tierName: "Standart" },
+    { code: "HBO_MAX_SEXSI_PREMIUM", label: "HBO Max Premium", parentCode: "HBO_MAX", accessMode: "PERSONAL", tierName: "Premium" },
+    { code: "SPOTIFY_PREMIUM", label: "Spotify Premium", parentCode: null, accessMode: null, tierName: "" },
+    { code: "YOUTUBE_PREMIUM", label: "YouTube Premium", parentCode: null, accessMode: null, tierName: "" },
+  ].map((p) => [p.code, p]),
+);
+const row = (id: string, type: string, metadata: Record<string, unknown>, priceAznCents = 1500, isActive = true) => ({
+  id,
+  type,
+  title: `Paket ${id}`,
+  isActive,
+  priceAznCents,
+  metadata,
+});
+
+const cabinet = buildStorePackage(
+  row("c1", "STREAMING", { service: "NETFLIX_EVIMD", durationMonths: 3, seats: 2, accessMode: "SHARED", groupCode: "NETFLIX", crmPrice }, 3000),
+  platforms,
+);
+assert.deepEqual(cabinet, {
+  id: "c1",
+  type: "STREAMING",
+  title: "Paket c1",
+  isActive: true,
+  priceAzn: 30,
+  months: 3,
+  seats: 2,
+  planKey: "NETFLIX_EVIMD",
+  planLabel: "Netflix · Otaq · Evimdə",
+  groupCode: "NETFLIX",
+  accessMode: "SHARED",
+  variantSlug: null,
+  planTier: null,
+  sellable: true,
+  crm: { key: crmPrice.key, newAzn: 30, activeAzn: 25, syncedAt: crmPrice.syncedAt },
+});
+
+// Metadata-da groupCode/accessMode yoxdur (köhnə paket) → resolvePlatformGroup Netflix kodunu tanıyır.
+const account = buildStorePackage(row("a1", "STREAMING", { service: "NETFLIX_VVIP", variantSlug: "standart" }), platforms);
+assert.equal(account.planLabel, "Netflix · Öz hesab · Standart");
+assert.equal(account.groupCode, "NETFLIX");
+assert.equal(account.accessMode, "PERSONAL");
+assert.equal(account.variantSlug, "standart");
+assert.equal(account.months, 1, "durationMonths yoxdursa 1");
+assert.equal(account.seats, 1);
+assert.equal(account.crm, null);
+
+const hbo = buildStorePackage(
+  row("h1", "STREAMING", { service: "HBO_MAX_PAYLASIMLI_STANDART", durationMonths: 1, accessMode: "SHARED", groupCode: "HBO_MAX" }, 900, false),
+  platforms,
+);
+assert.equal(hbo.planLabel, "HBO Max · Paylaşımlı · Standart");
+assert.equal(hbo.isActive, false, "aktiv olmayan paket də qayıdır");
+assert.equal(hbo.sellable, false, "storeSellable bayrağı yoxdur");
+assert.equal(
+  buildStorePackage(row("h2", "STREAMING", { service: "HBO_MAX_SEXSI_PREMIUM", storeSellable: true }), platforms).planLabel,
+  "HBO Max · Şəxsi · Premium",
+);
+assert.equal(buildStorePackage(row("h2", "STREAMING", { service: "HBO_MAX_SEXSI_PREMIUM", storeSellable: true }), platforms).sellable, true);
+// Rejimsiz köhnə paket — qrup xidmətin özüdür.
+const legacy = buildStorePackage(row("h3", "STREAMING", { service: "HBO_MAX" }), platforms);
+assert.equal(legacy.planLabel, "HBO Max");
+assert.equal(legacy.groupCode, "HBO_MAX");
+assert.equal(legacy.accessMode, null);
+// Platforması tapılmayan paket — ad başlıqdan.
+assert.equal(buildStorePackage(row("x1", "STREAMING", {}), platforms).planLabel, "Paket x1");
+
+const spotify = buildStorePackage(
+  row("s1", "PLATFORM", { category: "MUSIC", musicBrand: "SPOTIFY_PREMIUM", planTier: "DUO", durationMonths: 1, seats: 4 }, 1200),
+  platforms,
+);
+assert.equal(spotify.planKey, "SPOTIFY:DUO", "prod brendi SPOTIFY_PREMIUM → SPOTIFY");
+assert.equal(spotify.planLabel, "Spotify · Duo");
+assert.equal(spotify.groupCode, "SPOTIFY");
+assert.equal(spotify.planTier, "DUO");
+assert.equal(spotify.seats, 1, "PLATFORM həmişə 1 nəfər");
+assert.equal(spotify.sellable, true);
+const youtube = buildStorePackage(row("y1", "PLATFORM", { category: "MUSIC", musicBrand: "YOUTUBE_PREMIUM" }), platforms);
+assert.equal(youtube.planKey, "YOUTUBE_PREMIUM:");
+assert.equal(youtube.planLabel, "YouTube Premium");
+assert.equal(youtube.planTier, null);
+assert.equal(youtube.sellable, false);
+
+// Sıra: STREAMING əvvəl.
+const sorted = [spotify, hbo, cabinet].sort(compareStorePackages).map((p) => p.id);
+assert.deepEqual(sorted, ["h1", "c1", "s1"]);
+
+// ─── POST /api/partner/subscription-prices body ────────────────────────────
+const ok = parseSubscriptionPricesBody({
+  items: [
+    { id: "c1", key: " NETFLIX_EVIMD:2:3 ", newAznCents: 3000, activeAznCents: 2500 },
+    { id: "s1", key: "SPOTIFY:DUO:1", newAznCents: 1200, activeAznCents: null },
+  ],
+  release: ["h1"],
+});
+assert.ok(ok.ok);
+if (ok.ok) {
+  assert.equal(ok.items[0].key, "NETFLIX_EVIMD:2:3", "key trim olunur");
+  assert.equal(ok.items[1].activeAznCents, null);
+  assert.deepEqual(ok.release, ["h1"]);
+}
+const noRelease = parseSubscriptionPricesBody({ items: [{ id: "c1", key: "k", newAznCents: 1, activeAznCents: null }] });
+assert.ok(noRelease.ok && noRelease.release.length === 0, "release ixtiyaridir");
+assert.ok(parseSubscriptionPricesBody({ items: [] }).ok, "boş items — heç nə etmir");
+assert.ok(parseSubscriptionPricesBody({ release: ["h1"] }).ok, "yalnız release");
+
+const bad = (body: unknown, why: string) => assert.equal(parseSubscriptionPricesBody(body).ok, false, why);
+bad(null, "body yoxdur");
+bad([], "massiv body");
+bad({ items: "x" }, "items massiv deyil");
+bad({ items: [{ id: "c1", key: "k", newAznCents: 0, activeAznCents: null }] }, "0 qiymət");
+bad({ items: [{ id: "c1", key: "k", newAznCents: 12.5, activeAznCents: null }] }, "kəsr qəpik");
+bad({ items: [{ id: "c1", key: "k", newAznCents: "1200", activeAznCents: null }] }, "string qiymət");
+bad({ items: [{ id: "c1", key: "k", newAznCents: 1200, activeAznCents: -1 }] }, "mənfi aktiv qiymət");
+bad({ items: [{ id: "c1", key: "", newAznCents: 1200, activeAznCents: null }] }, "boş key");
+bad({ items: [{ id: "c1", key: "k".repeat(201), newAznCents: 1200, activeAznCents: null }] }, "uzun key");
+bad({ items: [{ id: 5, key: "k", newAznCents: 1200, activeAznCents: null }] }, "id string deyil");
+bad(
+  {
+    items: [
+      { id: "c1", key: "k", newAznCents: 1200, activeAznCents: null },
+      { id: "c1", key: "k", newAznCents: 1300, activeAznCents: null },
+    ],
+  },
+  "təkrar id",
+);
+bad({ items: [{ id: "c1", key: "k", newAznCents: 1200, activeAznCents: null }], release: ["c1"] }, "həm items, həm release");
+bad({ items: [], release: "c1" }, "release massiv deyil");
+bad(
+  { items: Array.from({ length: 501 }, (_, i) => ({ id: `p${i}`, key: "k", newAznCents: 100, activeAznCents: null })) },
+  "500-dən çox",
+);
+assert.ok(
+  parseSubscriptionPricesBody({
+    items: Array.from({ length: 500 }, (_, i) => ({ id: `p${i}`, key: "k", newAznCents: 100, activeAznCents: null })),
+  }).ok,
+  "düz 500 olar",
+);
+
+console.log("crmSubscriptionPrice: OK");
