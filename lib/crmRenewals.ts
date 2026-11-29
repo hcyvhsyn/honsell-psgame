@@ -11,6 +11,7 @@ import { refundCrmRenewalToWallet } from "@/lib/crmRenewalRefund";
  *   CRM → POST /api/partner/crm-renewals/complete           → async növlərin nəticəsi (vendor / admin)
  *   POST {CRM}/api/partner/renewal-intent                  → "Bitişdə nə edək?" seçimi (SLOT / FAMILY)
  *   POST {CRM}/api/partner/store-auto-renew                → balansdan avtomatik uzatma açıq/bağlı (CRM bitiş sualını atlayır)
+ *   GET  {CRM}/api/partner/netflix-codes?phone=            → Netflix otağına son 15 dəq. gələn kodlar (NetflixCodesBox)
  *
  * Env: CRM_API_URL, CRM_PARTNER_API_KEY (Netflix/Spotify ilə eyni). Qiymət YALNIZ CRM-dən gəlir — klientin
  * göndərdiyi məbləğə heç vaxt güvənilmir.
@@ -103,6 +104,25 @@ async function crmFetch<T>(path: string, init?: { method?: "GET" | "POST"; body?
 export function fetchCrmSubscriptions(phoneE164: string) {
   return crmFetch<CrmSubscriptionsResponse>(
     `/api/partner/customer-subscriptions?phone=${encodeURIComponent(phoneE164)}`,
+  );
+}
+
+/** Netflix kodu — müştərinin aktiv Netflix otağının master hesabına son 15 dəqiqədə gələn kod (CRM lib/netflix-codes). */
+export type CrmNetflixCode = {
+  id: string;
+  /** Kodun aid olduğu kartlar (`slot:<id>`) — ortaq hesabın bütün otaqları eyni kodu görür */
+  refs: string[];
+  code: string;
+  kind: string;
+  profileName: string | null;
+  deviceName: string | null;
+  receivedAt: string;
+  expiresAt: string;
+};
+
+export function fetchCrmNetflixCodes(phoneE164: string) {
+  return crmFetch<{ refs: string[]; codes: CrmNetflixCode[] }>(
+    `/api/partner/netflix-codes?phone=${encodeURIComponent(phoneE164)}`,
   );
 }
 

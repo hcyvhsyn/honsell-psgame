@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import Link from "next/link";
 import { AlertTriangle, CalendarClock, Check, ChevronDown, Copy, Eye, EyeOff, KeyRound, Loader2, Receipt, RefreshCw } from "lucide-react";
 import TurnstileWidget from "@/components/auth/TurnstileWidget";
+import { NetflixCodesBox } from "@/components/abunelik/NetflixCodesBox";
 import { renewalCharge } from "@/lib/abunelik/charge";
 import { parseRenewRef } from "@/lib/abunelik/renewRef";
 import { CART_SERVICE_FEE_PCT } from "@/lib/cartServiceFee";
@@ -590,6 +591,12 @@ function SubscriptionCard({
             )}
             <ProblemLink message={problem} />
           </div>
+          {/* Netflix otağı: master hesabın poçtuna gələn kodlar (CRM, son 15 dəq.) — müştəri bizə yazmadan görür */}
+          {item.kind === "SLOT" && brand === "netflix" && item.status !== "EXPIRED" && (
+            <div className="mt-2">
+              <NetflixCodesBox itemRef={item.ref} />
+            </div>
+          )}
           {showPayments && <PaymentHistory payments={payments} />}
           {hasCreds && showCreds && (
             <div className="mt-2 grid gap-2 sm:grid-cols-2">

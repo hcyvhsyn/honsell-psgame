@@ -1261,6 +1261,10 @@ daxil olmuş istifadəçini profilə yönləndirir. Giriş səhifəsində "Whats
   (`autoRefundWalletOrder` — sinxron CRM cavabı və `crm-renewals/complete`). Family/NI/PS-in CRM ödəniş tarixçəsi bank
   sətrindən gəlir — balans ödənişi orada yoxdursa `applySiteCharges` "Balansdan" nişanı ilə əlavə edir.
   Açar dəyişəndə (və cron söndürəndə) CRM-ə `pushStoreAutoRenewFlag` gedir — CRM o abunəliyə bitiş sualı göndərmir.
+- **Netflix kodu** (Netflix otağı kartında, [NetflixCodesBox](components/abunelik/NetflixCodesBox.tsx)): Netflix-in master
+  hesabın poçtuna göndərdiyi kodlar (son 15 dəq.) — `GET /api/abunelik/netflix-codes` → CRM `GET /api/partner/netflix-codes`
+  (`verifiedPhone` ilə, yalnız aktiv otaq). Blok açılanda 3 dəq. hər 5 san. sorğulanır. Ortaq hesabda otaqların hamısı eyni
+  kodları görür (profil + cihaz yazılır). Link HEÇ VAXT gəlmir — o, Netflix hesabına giriş edilmiş səhifə açır.
 - **"Bitişdə nə edək?"** (Netflix kabineti / Family kartında, `RenewalPlanControl`): Davam edəcəm / Xəbərdarlıq
   istəyirəm / Davam etməyəcəm → `POST /api/abunelik/renewal-intent` → CRM `POST /api/partner/renewal-intent`. CRM-in
   WhatsApp sualı ("1 / 2 / 3", CRM `lib/renewal-question/`) ilə EYNİ nəticə — Kanban niyyəti; "davam edəcəm" deyənə üç
