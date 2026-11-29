@@ -12,6 +12,7 @@ import {
 import SiteHeaderServer from "@/components/SiteHeaderServer";
 import SiteFooter from "@/components/SiteFooter";
 import HomeBannerSlider from "@/components/HomeBannerSlider";
+import HomeWorldPicker from "@/components/HomeWorldPicker";
 import HomeProductMatrix, { type HomeProductMatrixItem } from "@/components/HomeProductMatrix";
 import HomeScrollTuning from "@/components/HomeScrollTuning";
 import ScrollAnimationManager from "@/components/ScrollAnimationManager";
@@ -625,6 +626,7 @@ export default async function HomePage() {
       <ScrollAnimationManager />
 
       <h1 className="sr-only">{SITE_NAME} — {SITE_DESCRIPTION}</h1>
+      <HomeWorldPicker />
 
       {/* Hero banner (HOME scope) */}
       <section className="mx-auto max-w-7xl px-4 pt-6 sm:px-6 lg:px-8">
@@ -707,11 +709,13 @@ export default async function HomePage() {
       )}
       <HomeProductMatrix products={landingProducts} />
 
-      {/* Netflix və Spotify — hər plan yığcam bir kart (lib/homeSubscriptionShowcase.ts). */}
-      <HomeSubscriptionShowcase brands={subscriptionShowcase} />
+      <div id="izle-dinle" className="scroll-mt-24" tabIndex={-1}>
+        {/* Netflix və Spotify — hər plan yığcam bir kart (lib/homeSubscriptionShowcase.ts). */}
+        <HomeSubscriptionShowcase brands={subscriptionShowcase} />
 
-      {/* Xidmət dəstləri (Netflix + HBO Max və s.) — öz başlıqlı panel, dəst yoxdursa null. */}
-      <HomeServiceBundles bundles={serviceBundles} />
+        {/* Xidmət dəstləri (Netflix + HBO Max və s.) — öz başlıqlı panel, dəst yoxdursa null. */}
+        <HomeServiceBundles bundles={serviceBundles} />
+      </div>
 
       {/* Müştəri rəyləri (sosial sübut) — başlıq komponentin içindədir. */}
       <HomeTestimonials />

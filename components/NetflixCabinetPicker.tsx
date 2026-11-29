@@ -8,6 +8,7 @@ import { useCart } from "@/lib/cart";
 import { fmtManat as fmtManatSign } from "@/lib/format";
 import { TermsModal, netflixTheme, resolveTerms } from "@/components/StreamingPlanPicker";
 import type { VariantFeature } from "@/lib/streamingVariants";
+import NetflixCabinetExperience, { NetflixCabinetTermsDialog } from "./NetflixCabinetExperience";
 
 export type NetflixCabinetTier = {
   /** `?paket=` dəyəri. */
@@ -52,7 +53,7 @@ const fmtSaving = (cents: number) => (cents % 100 === 0 ? String(cents / 100) : 
 // Tailwind statik sinif tələb edir — müddət sayına görə desktop sütunu.
 const LG_COLS = ["", "lg:grid-cols-1", "lg:grid-cols-2", "lg:grid-cols-3", "lg:grid-cols-4", "lg:grid-cols-5", "lg:grid-cols-6"];
 
-type DurationOffer = Row & {
+export type NetflixDurationOffer = Row & {
   perMonthCents: number;
   /** Eyni müddəti aylıq alsaydı ödəyəcəyi məbləğ (1 aylıq qiymət × ay). */
   fullCents: number;
@@ -64,7 +65,7 @@ type DurationOffer = Row & {
  * Hər müddət üçün cəm, aylıq və 1 aylığa nisbətən qənaət — müştəri uzun müddətin sərfəli
  * olduğunu seçim etmədən görsün. 1 aylıq paket yoxdursa baza ən baha aylıq qiymətdir.
  */
-function buildDurationOffers(rows: Row[]): DurationOffer[] {
+function buildDurationOffers(rows: Row[]): NetflixDurationOffer[] {
   if (rows.length === 0) return [];
   const one = rows.find((r) => r.months === 1);
   const basePpm = one ? one.priceAznCents : Math.max(...rows.map((r) => r.priceAznCents / r.months));
@@ -118,8 +119,10 @@ export default function NetflixCabinetPicker({
 
   // Vitrindən konkret paketə gəlibsə seçim artıq hazırdır — səbət düyməsi olan xülasəni göstər.
   useEffect(() => {
-    if (preselected) summaryRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-  }, [preselected]);
+    if (preselected && serviceLabel !== "Netflix") {
+      summaryRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [preselected, serviceLabel]);
 
   // Seçim mövcud birləşməyə düşmürsə ən yaxın mövcud dəyər götürülür (paket dəyişəndə də).
   const tier = available.find((t) => t.key === tierKey) ?? available[0] ?? null;
@@ -163,6 +166,40 @@ export default function NetflixCabinetPicker({
       productType: "STREAMING",
     });
     setTermsOpen(false);
+  }
+
+  if (serviceLabel === "Netflix") {
+    return (
+      <>
+        <NetflixCabinetExperience
+          tiers={available}
+          tier={tier}
+          seats={seats}
+          seatOptions={seatOptions}
+          offers={offers}
+          selected={selected}
+          bestOfferMonths={bestOfferMonths}
+          inCart={inCart}
+          summaryRef={summaryRef}
+          onTierChange={setTierKey}
+          onSeatsChange={setSeatsWanted}
+          onMonthsChange={setMonthsWanted}
+          onAdd={() => (terms ? setTermsOpen(true) : addToCart())}
+        />
+        {termsOpen && terms && (
+          <NetflixCabinetTermsDialog onClose={() => setTermsOpen(false)}>
+            <TermsModal
+              terms={terms}
+              serviceLabel={`Netflix ${tier.name}`}
+              theme={netflixTheme}
+              mode="confirm"
+              onClose={() => setTermsOpen(false)}
+              onConfirm={addToCart}
+            />
+          </NetflixCabinetTermsDialog>
+        )}
+      </>
+    );
   }
 
   const chip = (active: boolean) =>
