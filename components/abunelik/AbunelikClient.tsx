@@ -1,14 +1,32 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { CalendarClock, Check, ChevronDown, Copy, Eye, EyeOff, KeyRound, Loader2, Receipt, RefreshCw } from "lucide-react";
+import { AlertTriangle, CalendarClock, Check, ChevronDown, Copy, Eye, EyeOff, KeyRound, Loader2, Receipt, RefreshCw } from "lucide-react";
 import TurnstileWidget from "@/components/auth/TurnstileWidget";
 import { renewalCharge } from "@/lib/abunelik/charge";
 import { parseRenewRef } from "@/lib/abunelik/renewRef";
 import { CART_SERVICE_FEE_PCT } from "@/lib/cartServiceFee";
-import { DaysLeft, SubBrandIcon, subBrandOf, type DaysTone } from "@/components/profile/subscriptionUi";
+import {
+  DaysLeft,
+  LoginGuide,
+  ProblemLink,
+  SubBrandIcon,
+  SubscriptionSummary,
+  crmLoginGuide,
+  problemMessage,
+  subBrandOf,
+  type DaysTone,
+  type SiteCardSlot,
+  type SummaryEntry,
+} from "@/components/profile/subscriptionUi";
 import type { SubscriptionPayment } from "@/lib/abunelik/paymentHistory";
+import {
+  AUTO_RENEW_DAYS_BEFORE,
+  AUTO_RENEW_ERROR_NOTE,
+  walletRenewalCharge,
+  type AutoRenewState,
+} from "@/lib/abunelik/autoRenewShared";
 
 type Option = { months: number; priceAzn: number; newEndDate: string };
 type Item = {
@@ -27,7 +45,10 @@ type Item = {
   payments?: SubscriptionPayment[];
   renewal: { mode: "INSTANT" | "ASYNC" | "MANUAL"; options: Option[] } | null;
   blockedReason: string | null;
+  /** Netflix kabineti / Family, bitməmiş: CRM bitiş sualının cavabı — varsa kartda "Bitişdə nə edək?" seçimi. */
+  renewalPlan?: { answer: PlanAnswer | null; askedAt: string | null } | null;
 };
+type PlanAnswer = "continue" | "remind" | "stop";
 type PasswordInfo = { lastChangedAt: string | null; changes: { at: string; reason: string }[] };
 type Renewal = {
   id: string;
@@ -48,6 +69,9 @@ type ListData = {
   firstName: string | null;
   items: Item[];
   renewals: Renewal[];
+  /** Balansdan avtomatik uzatma seçimləri ref üzrə (köhnə cavabda yoxdur). */
+  autoRenew?: Record<string, AutoRenewState>;
+  walletCents?: number;
 };
 
 // Kart qabığı navbar-ın çərçivə + bənövşəyi kölgəsidir (globals.css `honsell-glow-card`, 2026-11 —
@@ -166,7 +190,7 @@ function PaymentHistory({ payments }: { payments: SubscriptionPayment[] }) {
             {p.months ? <span className="text-zinc-500 dark:text-zinc-400">· {monthsLabel(p.months)}</span> : null}
             {p.viaSite && (
               <span className="rounded-md bg-violet-500/10 px-1.5 py-0.5 text-[11px] font-bold text-violet-700 dark:text-violet-300">
-                Saytdan
+                {p.viaWallet ? "Balansdan" : "Saytdan"}
               </span>
             )}
           </span>
@@ -217,12 +241,246 @@ function CopyField({ label, value, secret }: { label: string; value: string; sec
   );
 }
 
+/** CRM abunəliyinin xülasə sətri üçün məlumatı. */
+function crmSummaryEntry(item: Item, autoRenew: AutoRenewState | undefined, walletCents: number): SummaryEntry {
+  const pending = item.status === "PENDING";
+  const options = item.renewal?.options ?? [];
+  const autoOption = autoRenew?.enabled ? (options.find((o) => o.months === autoRenew.months) ?? options[0]) : undefined;
+  return {
+    title: item.title,
+    daysLeft: pending ? null : (item.daysLeft ?? (item.status === "EXPIRED" ? -1 : null)),
+    pending,
+    anchorId: `abunelik-${item.ref}`,
+    renewable: (item.renewal?.options.length ?? 0) > 0 && !item.blockedReason,
+    autoRenew: !!autoOption && walletCents >= walletRenewalCharge(autoOption.priceAzn).chargeCents,
+  };
+}
+
+/**
+ * Vahid siyahının sırası: hazırlananlar → aktivlər (ən tez bitən yuxarıda) → bitmişlər (ən son bitən yuxarıda).
+ * Saytdan və WhatsApp ilə alınanlar bir siyahıdadır — müştəri üçün haradan aldığının fərqi yoxdur.
+ */
+function listOrder(daysLeft: number | null, pending: boolean): [number, number] {
+  if (pending) return [0, 0];
+  if (daysLeft != null && daysLeft < 0) return [2, -daysLeft];
+  return [1, daysLeft ?? 9999];
+}
+
+function Switch({ checked, busy, onClick, label }: { checked: boolean; busy: boolean; onClick: () => void; label: string }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={onClick}
+      disabled={busy}
+      className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition disabled:opacity-60 ${
+        checked ? "bg-emerald-500" : "bg-zinc-300 dark:bg-zinc-700"
+      }`}
+    >
+      <span
+        className={`absolute grid h-6 w-6 place-items-center rounded-full bg-white shadow transition-all ${
+          checked ? "left-[1.375rem]" : "left-0.5"
+        }`}
+      >
+        {busy && <Loader2 className="h-3.5 w-3.5 animate-spin text-zinc-500" />}
+      </span>
+    </button>
+  );
+}
+
+const PLAN_CHOICES: { answer: PlanAnswer; label: string; note: string }[] = [
+  {
+    answer: "continue",
+    label: "Davam edəcəm",
+    note: "Bitmə günü WhatsApp-a ödəniş linki gələcək — başqa xəbərdarlıq yox. İndi də aşağıdan uzada bilərsən.",
+  },
+  { answer: "remind", label: "Xəbərdarlıq istəyirəm", note: "Bitişə yaxın WhatsApp-a xəbərdarlıq gələcək." },
+  {
+    answer: "stop",
+    label: "Davam etməyəcəm",
+    note: "Qeyd etdik — bitəndən sonra yenilənməyəcək. Fikrini dəyişsən, bitmə tarixinə qədər buradan dəyiş.",
+  },
+];
+
+/**
+ * "Bitişdə nə edək?" — CRM-in WhatsApp sualı ("1 / 2 / 3") ilə eyni seçim (Netflix kabineti / Family). CRM Kanban
+ * niyyətinə yazılır: "davam edəcəm" deyənə üç xəbərdarlıq yox, yalnız ödəniş linki gedir.
+ */
+function RenewalPlanControl({ item }: { item: Item }) {
+  const [answer, setAnswer] = useState<PlanAnswer | null>(item.renewalPlan?.answer ?? null);
+  const [busy, setBusy] = useState<PlanAnswer | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => setAnswer(item.renewalPlan?.answer ?? null), [item.renewalPlan?.answer]);
+
+  const choose = async (next: PlanAnswer) => {
+    if (next === answer || busy) return;
+    setBusy(next);
+    setErr(null);
+    try {
+      const res = await fetch("/api/abunelik/renewal-intent", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ref: item.ref, answer: next }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        setErr(json?.error || "Yadda saxlanmadı. Yenidən cəhd et.");
+        return;
+      }
+      setAnswer(next);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const selected = PLAN_CHOICES.find((c) => c.answer === answer);
+  return (
+    <div className="mb-4 rounded-2xl border border-zinc-200 p-3 dark:border-white/10">
+      <p className="text-sm font-black text-zinc-900 dark:text-white">Bitişdə nə edək?</p>
+      <div className="mt-2.5 grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Bitişdə nə edək?">
+        {PLAN_CHOICES.map((c) => {
+          const active = c.answer === answer;
+          return (
+            <button
+              key={c.answer}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              disabled={busy != null}
+              onClick={() => void choose(c.answer)}
+              className={`inline-flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-bold transition disabled:opacity-60 ${
+                active
+                  ? c.answer === "stop"
+                    ? "border-rose-500 bg-rose-500/10 text-rose-700 ring-1 ring-rose-500 dark:text-rose-300"
+                    : "border-violet-500 bg-violet-500/10 text-violet-700 ring-1 ring-violet-500 dark:text-violet-300"
+                  : "border-zinc-200 text-zinc-800 hover:border-violet-400/60 dark:border-white/10 dark:text-zinc-100"
+              }`}
+            >
+              {busy === c.answer ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : active ? <Check className="h-4 w-4" aria-hidden /> : null}
+              {c.label}
+            </button>
+          );
+        })}
+      </div>
+      {selected && <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">{selected.note}</p>}
+      {err && <p className="mt-2 text-xs font-semibold text-rose-600">{err}</p>}
+    </div>
+  );
+}
+
+/**
+ * Balansdan avtomatik uzatma (PS Plus-dakı kimi): vaxtı çatanda gündəlik cron balansdan CRM qiyməti + 3% tutub
+ * uzadır (lib/abunelik/autoRenew.ts). Burada yalnız seçim saxlanılır — pul burada tutulmur.
+ */
+function CrmAutoRenewControl({
+  item,
+  options,
+  state,
+  walletCents,
+  onChange,
+}: {
+  item: Item;
+  options: Option[];
+  state: AutoRenewState | undefined;
+  walletCents: number;
+  onChange: (ref: string, state: AutoRenewState) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const enabled = !!state?.enabled;
+  const months = state && options.some((o) => o.months === state.months) ? state.months : options[0].months;
+  const option = options.find((o) => o.months === months) ?? options[0];
+  const charge = walletRenewalCharge(option.priceAzn);
+  const short = enabled && walletCents < charge.chargeCents;
+
+  const save = async (nextEnabled: boolean, nextMonths: number) => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const res = await fetch("/api/abunelik/auto-renew", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ref: item.ref, enabled: nextEnabled, months: nextMonths }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        setErr(json?.error || "Yadda saxlanmadı. Yenidən cəhd et.");
+        return;
+      }
+      onChange(item.ref, {
+        enabled: nextEnabled,
+        months: nextMonths,
+        lastError: null,
+        lastAttemptAt: state?.lastAttemptAt ?? null,
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mt-4 rounded-2xl border border-zinc-200 p-3 dark:border-white/10">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm font-black text-zinc-900 dark:text-white">Balansdan avtomatik uzat</p>
+          <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+            {enabled
+              ? `Bitməyə ${AUTO_RENEW_DAYS_BEFORE} gün qalmış balansdan ${fmtCents(charge.chargeCents)} (${CART_SERVICE_FEE_PCT}% xidmət haqqı daxil) tutulur, ${monthsLabel(months)} uzanır.`
+              : "Vaxtı çatanda balansdan özü uzansın — hər dəfə ödəmək lazım olmasın."}
+          </p>
+        </div>
+        <Switch checked={enabled} busy={busy} label="Balansdan avtomatik uzat" onClick={() => void save(!enabled, months)} />
+      </div>
+      {enabled && options.length > 1 && (
+        <label className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-zinc-600 dark:text-zinc-400">Hər dəfə:</span>
+          <select
+            value={months}
+            disabled={busy}
+            onChange={(e) => void save(true, Number(e.target.value))}
+            className="rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-sm font-bold text-zinc-900 outline-none focus:border-violet-500 dark:border-white/10 dark:bg-zinc-900 dark:text-white"
+          >
+            {options.map((o) => (
+              <option key={o.months} value={o.months}>
+                {monthsLabel(o.months)} — {fmtCents(walletRenewalCharge(o.priceAzn).chargeCents)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {short && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl bg-rose-500/10 px-3 py-2 text-xs text-rose-700 ring-1 ring-rose-500/30 dark:text-rose-200">
+          <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden />
+          <span className="min-w-0 flex-1">
+            Balans çatmır: {fmtCents(charge.chargeCents)} lazımdır, balansında {fmtCents(walletCents)} var.
+          </span>
+          <Link
+            href="/profile/wallet"
+            className="shrink-0 rounded-full bg-rose-600 px-3 py-1.5 font-black text-white transition hover:bg-rose-500"
+          >
+            Balansı artır
+          </Link>
+        </div>
+      )}
+      {enabled && state?.lastError && state.lastError !== "BALANCE" && (
+        <p className="mt-2 text-xs font-semibold text-amber-700 dark:text-amber-300">{AUTO_RENEW_ERROR_NOTE[state.lastError]}</p>
+      )}
+      {err && <p className="mt-2 text-xs font-semibold text-rose-600">{err}</p>}
+    </div>
+  );
+}
+
 function SubscriptionCard({
   item,
   openRenewal,
   onPay,
   paying,
   focused = false,
+  autoRenew,
+  walletCents,
+  onAutoRenewChange,
 }: {
   item: Item;
   openRenewal: Renewal | null;
@@ -230,6 +488,9 @@ function SubscriptionCard({
   paying: boolean;
   /** WhatsApp ödəniş linki (?uzat=<ref>) bu abunəlik üçündür — kart vurğulanır */
   focused?: boolean;
+  autoRenew: AutoRenewState | undefined;
+  walletCents: number;
+  onAutoRenewChange: (ref: string, state: AutoRenewState) => void;
 }) {
   const options = useMemo(() => item.renewal?.options ?? [], [item.renewal?.options]);
   const [selected, setSelected] = useState<number | null>(options[0]?.months ?? null);
@@ -248,11 +509,18 @@ function SubscriptionCard({
   const blocked = openRenewal ? "OPEN_RENEWAL" : item.blockedReason;
   const canRenew = !blocked && options.length > 0;
   const subtitleLabel = SUBTITLE_LABEL[item.kind];
+  const brand = subBrandOf(item.title, item.category);
+  const guide = crmLoginGuide(item.kind, brand, item.title, creds);
+  const problem = problemMessage({
+    title: item.title,
+    account: [creds?.email, creds?.profile ? `profil ${creds.profile}` : item.subtitle].filter(Boolean).join(" · ") || null,
+    endDate: item.endDate ? fmtDate(item.endDate) : null,
+  });
 
   return (
     <article
       id={`abunelik-${item.ref}`}
-      className={`${card} ${focused ? "scroll-mt-24 ring-2 ring-violet-500 dark:ring-violet-400" : ""}`}
+      className={`${card} scroll-mt-28 ${focused ? "ring-2 ring-violet-500 dark:ring-violet-400" : ""}`}
     >
       {focused && canRenew && (
         <p className="mb-3 text-sm font-bold text-violet-700 dark:text-violet-300">
@@ -260,7 +528,7 @@ function SubscriptionCard({
         </p>
       )}
       <div className="flex items-start gap-3">
-        <SubBrandIcon brand={subBrandOf(item.title, item.category)} />
+        <SubBrandIcon brand={brand} />
         <div className="min-w-0 flex-1">
           <h3 className="text-base font-black leading-tight text-zinc-900 dark:text-white sm:text-lg">{item.title}</h3>
           {item.subtitle && (
@@ -291,8 +559,7 @@ function SubscriptionCard({
         <DaysLeft {...daysOf(item)} />
       </div>
 
-      {(hasCreds || payments.length > 0) && (
-        <div className="mt-4">
+      <div className="mt-4">
           <div className="flex flex-wrap gap-2">
             {hasCreds && (
               <button
@@ -321,6 +588,7 @@ function SubscriptionCard({
                 <ChevronDown className={`h-4 w-4 transition ${showPayments ? "rotate-180" : ""}`} aria-hidden />
               </button>
             )}
+            <ProblemLink message={problem} />
           </div>
           {showPayments && <PaymentHistory payments={payments} />}
           {hasCreds && showCreds && (
@@ -333,11 +601,17 @@ function SubscriptionCard({
               {item.passwordInfo && <PasswordHistory info={item.passwordInfo} />}
             </div>
           )}
-        </div>
-      )}
+          {guide.length > 0 && (
+            <div className="mt-3">
+              <LoginGuide steps={guide} />
+            </div>
+          )}
+      </div>
 
       {item.renewal && (
         <div className="mt-4 border-t border-zinc-200 pt-4 dark:border-white/10">
+          {/* Avtomatik uzatma açıqdırsa seçim lazım deyil — balansdan özü uzanır, CRM sual göndərmir. */}
+          {item.renewalPlan && !openRenewal && !autoRenew?.enabled && <RenewalPlanControl item={item} />}
           {openRenewal ? (
             <p className="flex items-center gap-2 text-sm font-semibold text-sky-700 dark:text-sky-300">
               <Loader2 className="h-4 w-4 animate-spin" /> Uzadılır… ({openRenewal.orderCode})
@@ -407,6 +681,15 @@ function SubscriptionCard({
               {BLOCKED_NOTE[blocked ?? "NOT_RENEWABLE"] ?? BLOCKED_NOTE.NOT_RENEWABLE}
             </p>
           )}
+          {options.length > 0 && (
+            <CrmAutoRenewControl
+              item={item}
+              options={options}
+              state={autoRenew}
+              walletCents={walletCents}
+              onChange={onAutoRenewChange}
+            />
+          )}
         </div>
       )}
     </article>
@@ -414,18 +697,22 @@ function SubscriptionCard({
 }
 
 /**
- * `mode="profile"` — /profile/abunelikler: daxil olmuş istifadəçinin CRM abunəlikləri; nömrəsi təsdiqlənməyibsə
- *   (və ya müddəti keçibsə) əvvəlcə WhatsApp kodu ilə ÖZ hesabına bağlayır (`attach`).
+ * `mode="profile"` — /profile/abunelikler: daxil olmuş istifadəçinin BÜTÜN abunəlikləri bir siyahıda — saytdan
+ *   alınanlar (`siteCards`, server-də render olunmuş kartlar) + CRM-dəkilər, ən tez bitən yuxarıda; üstündə xülasə
+ *   ("Netflix 4 gün sonra bitir → Uzat"). Nömrəsi təsdiqlənməyibsə (və ya müddəti keçibsə) CRM hissəsi üçün
+ *   WhatsApp kodu ilə ÖZ hesabına bağlayır (`attach`) — sayt kartları onda da görünür.
  * `mode="login"` — /abunelik: nömrə + WhatsApp kodu ilə sayta giriş, sonra profilə keçid. Data göstərmir.
  */
 export default function AbunelikClient({
   mode,
   initialVerified,
   defaultPhone = "",
+  siteCards = [],
 }: {
   mode: "profile" | "login";
   initialVerified: boolean;
   defaultPhone?: string;
+  siteCards?: SiteCardSlot[];
 }) {
   const isProfile = mode === "profile";
   const [phase, setPhase] = useState<"phone" | "code" | "list">(isProfile && initialVerified ? "list" : "phone");
@@ -443,7 +730,14 @@ export default function AbunelikClient({
   const [payingRef, setPayingRef] = useState<string | null>(null);
   const [payBanner, setPayBanner] = useState<{ kind: "ok" | "err" | "done"; text: string; txId?: string } | null>(null);
   const [focusRef, setFocusRef] = useState<string | null>(null);
+  const [autoRenew, setAutoRenew] = useState<Record<string, AutoRenewState>>({});
   const pollRef = useRef(0);
+  useEffect(() => {
+    if (data?.autoRenew) setAutoRenew(data.autoRenew);
+  }, [data?.autoRenew]);
+  const onAutoRenewChange = useCallback((ref: string, state: AutoRenewState) => {
+    setAutoRenew((m) => ({ ...m, [ref]: state }));
+  }, []);
 
   // Ödənişdən qayıdış: ?odenis=ugurlu|xeta&o=<txId>
   useEffect(() => {
@@ -614,9 +908,24 @@ export default function AbunelikClient({
     return m;
   }, [data?.renewals]);
 
+  // ── Vahid siyahı (profil): sayt kartları həmişə, CRM kartları siyahı yüklənəndə ──
+  const crmLoaded = phase === "list" && !!data;
+  const visibleSite = siteCards.filter((c) => !(crmLoaded && c.hideWhenCrmLoaded));
+  const summaryEntries: SummaryEntry[] = [
+    ...visibleSite.map((c) => c.summary),
+    ...(crmLoaded ? data!.items.map((i) => crmSummaryEntry(i, autoRenew[i.ref], data!.walletCents ?? 0)) : []),
+  ];
+  const siteList = (
+    <>
+      {visibleSite.map((c) => (
+        <div key={c.key}>{c.node}</div>
+      ))}
+    </>
+  );
+
   // ── Giriş ekranları ──
   if (phase !== "list") {
-    return (
+    const form = (
       // Profildə bu, "Abunəliklərim" səhifəsinin bölməsidir (h2, tam en); /abunelik girişində mərkəzi kart (h1).
       <div className={isProfile ? `${card} max-w-xl` : `${card} mx-auto max-w-md`}>
         {isProfile ? (
@@ -717,7 +1026,36 @@ export default function AbunelikClient({
         )}
       </div>
     );
+    if (!isProfile || visibleSite.length === 0) return form;
+    return (
+      <div className="space-y-4">
+        <SubscriptionSummary entries={summaryEntries} />
+        <div className="space-y-3">{siteList}</div>
+        {form}
+      </div>
+    );
   }
+
+  const walletCents = data?.walletCents ?? 0;
+  const rows: { key: string; order: [number, number]; node: ReactNode }[] = [
+    ...visibleSite.map((c) => ({ key: c.key, order: listOrder(c.daysLeft, false), node: c.node })),
+    ...(data?.items ?? []).map((item) => ({
+      key: item.ref,
+      order: listOrder(item.status === "EXPIRED" ? (item.daysLeft ?? -1) : item.daysLeft, item.status === "PENDING"),
+      node: (
+        <SubscriptionCard
+          item={item}
+          openRenewal={openByRef.get(item.ref) ?? null}
+          onPay={startPayment}
+          paying={payingRef === item.ref}
+          focused={item.ref === focusRef}
+          autoRenew={autoRenew[item.ref]}
+          walletCents={walletCents}
+          onAutoRenewChange={onAutoRenewChange}
+        />
+      ),
+    })),
+  ].sort((a, b) => a.order[0] - b.order[0] || a.order[1] - b.order[1]);
 
   // ── Siyahı ──
   return (
@@ -743,39 +1081,24 @@ export default function AbunelikClient({
       )}
       {error && <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:bg-rose-500/10 dark:text-rose-200">{error}</p>}
 
+      {isProfile && <SubscriptionSummary entries={summaryEntries} />}
+
       {loading && !data ? (
-        <div className={`${card} flex items-center justify-center gap-2 py-10 text-sm text-zinc-500`}>
-          <Loader2 className="h-4 w-4 animate-spin" /> Yüklənir…
-        </div>
-      ) : data && data.items.length === 0 ? (
-        <div className={`${card} text-center`}>
-          <p className="font-black text-zinc-900 dark:text-white">WhatsApp ilə aldığın abunəlik yoxdur</p>
-          <div className="mt-3 flex flex-wrap justify-center gap-2">
-            <Link
-              href="/streaming/netflix"
-              className="rounded-full border border-zinc-200 px-4 py-2 text-sm font-bold text-zinc-800 transition hover:border-violet-400/60 dark:border-white/10 dark:text-zinc-100"
-            >
-              Netflix
-            </Link>
-            <Link
-              href="/music/spotify-premium"
-              className="rounded-full border border-zinc-200 px-4 py-2 text-sm font-bold text-zinc-800 transition hover:border-violet-400/60 dark:border-white/10 dark:text-zinc-100"
-            >
-              Spotify
-            </Link>
+        <>
+          <div className="space-y-3">{siteList}</div>
+          <div className={`${card} flex items-center justify-center gap-2 py-10 text-sm text-zinc-500`}>
+            <Loader2 className="h-4 w-4 animate-spin" /> Yüklənir…
           </div>
+        </>
+      ) : data && rows.length === 0 ? (
+        <div className={`${card} text-center`}>
+          <p className="font-black text-zinc-900 dark:text-white">Hələ abunəliyin yoxdur</p>
+          <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">Yeni abunəliyi aşağıdakı xidmətlərdən seç.</p>
         </div>
       ) : (
         <div className="space-y-3">
-          {data?.items.map((item) => (
-            <SubscriptionCard
-              key={item.ref}
-              item={item}
-              openRenewal={openByRef.get(item.ref) ?? null}
-              onPay={startPayment}
-              paying={payingRef === item.ref}
-              focused={item.ref === focusRef}
-            />
+          {rows.map((r) => (
+            <div key={r.key}>{r.node}</div>
           ))}
         </div>
       )}

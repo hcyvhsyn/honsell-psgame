@@ -5,13 +5,16 @@ import { formatAzPhone } from "@/lib/abunelik/phone";
 import { fetchCrmSubscriptions } from "@/lib/crmRenewals";
 import { applySiteCharges } from "@/lib/abunelik/paymentHistory";
 import { consumeRateLimit } from "@/lib/rateLimit";
+import { getCurrentUser } from "@/lib/auth";
+import type { AutoRenewError, AutoRenewState } from "@/lib/abunelik/autoRenewShared";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
  * GET /api/abunelik/subscriptions — daxil olmuş istifadəçinin SÜBUT olunmuş nömrəsinin (`User.verifiedPhone`)
- * CRM abunəlikləri (hesab məlumatları daxil) + son 30 günün saytdan yeniləmələri. Profil → Abunəliklərim.
+ * CRM abunəlikləri (hesab məlumatları daxil) + son 30 günün saytdan yeniləmələri + balansdan avtomatik uzatma
+ * seçimləri (`autoRenew[ref]`) və balans. Profil → Abunəliklərim.
  */
 export async function GET() {
   if (!isAbunelikEnabled()) return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -30,7 +33,7 @@ export async function GET() {
 
   const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
   try {
-    const [crm, renewals, siteCharges] = await Promise.all([
+    const [crm, renewals, siteCharges, autoRows, user] = await Promise.all([
       fetchCrmSubscriptions(phone.e164),
       prisma.crmRenewalOrder.findMany({
         where: { phone: phone.e164, createdAt: { gte: since } },
@@ -55,9 +58,23 @@ export async function GET() {
         where: { phone: phone.e164, status: "SUCCESS" },
         orderBy: { createdAt: "desc" },
         take: 200,
-        select: { ref: true, createdAt: true, chargedAznCents: true },
+        select: { ref: true, createdAt: true, chargedAznCents: true, months: true, paymentSource: true },
       }),
+      prisma.crmAutoRenew.findMany({
+        where: { userId: phone.uid, phone: phone.e164 },
+        select: { ref: true, enabled: true, months: true, lastError: true, lastAttemptAt: true },
+      }),
+      getCurrentUser(),
     ]);
+    const autoRenew: Record<string, AutoRenewState> = {};
+    for (const r of autoRows) {
+      autoRenew[r.ref] = {
+        enabled: r.enabled,
+        months: r.months,
+        lastError: (r.lastError as AutoRenewError | null) ?? null,
+        lastAttemptAt: r.lastAttemptAt?.toISOString() ?? null,
+      };
+    }
     return NextResponse.json(
       {
         phone: formatAzPhone(phone.e164),
@@ -65,6 +82,8 @@ export async function GET() {
         firstName: crm.firstName,
         items: applySiteCharges(crm.items, siteCharges),
         renewals,
+        autoRenew,
+        walletCents: user?.walletBalance ?? 0,
       },
       { headers: { "Cache-Control": "no-store" } },
     );

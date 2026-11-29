@@ -180,6 +180,7 @@ model User {
   bonusGrants      BonusGrant[]      @relation("UserBonusGrants")
   // /abunelik — CRM abunəliklərinin saytdan yenilənməsi
   crmRenewalOrders CrmRenewalOrder[]
+  crmAutoRenews    CrmAutoRenew[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -3463,8 +3464,10 @@ model CrmRenewalOrder {
   months               Int
   /// CRM qiyməti (CRM-ə bu göndərilir)
   amountAznCents       Int
-  /// Kartdan tutulan (min 5 AZN round-up daxil)
+  /// Kartdan tutulan (min 5 AZN round-up daxil); balansdan uzatmada balansdan tutulan (qiymət + 3%)
   chargedAznCents      Int
+  /// EPOINT (kartla, /api/abunelik/renew) | WALLET (balansdan avtomatik uzatma, lib/abunelik/autoRenew.ts) — CRM-ə də bu gedir
+  paymentSource        String    @default("EPOINT")
   /// PENDING | SUCCESS | FAILED
   status               String    @default("PENDING")
   /// CRM-in son bildirdiyi status (PROCESSING, AWAITING_VENDOR, COMPLETED …)
@@ -3484,4 +3487,30 @@ model CrmRenewalOrder {
   @@index([status, createdAt])
   @@index([userId])
   @@index([phone, ref])
+}
+
+/// Profil → Abunəliklərim: CRM abunəliyini (Netflix kabineti, Spotify/YouTube Family, Individual, PS) balansdan
+/// avtomatik uzatma seçimi. Gündəlik cron (/api/cron/subscriptions → lib/abunelik/autoRenew.ts) bitməyə
+/// AUTO_RENEW_DAYS_BEFORE gün qalmış balansdan CRM qiyməti + 3% tutur və CrmRenewalOrder (paymentSource WALLET) yaradır.
+model CrmAutoRenew {
+  id               String    @id @default(cuid())
+  userId           String
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// E.164 — açılanda User.verifiedPhone; cron hər dəfə bağlılığın qaldığını yoxlayır
+  phone            String
+  /// CRM ref: slot:<id> | fam:<id> | si:<id> | ni:<id> | ps:<id>
+  ref              String
+  months           Int
+  enabled          Boolean   @default(true)
+  /// Hansı bitmə tarixi üçün artıq uzadılıb (CRM endDate ISO) — eyni dövrü ikinci dəfə tutmamaq üçün
+  renewedForEnd    String?
+  lastAttemptAt    DateTime?
+  /// null | BALANCE | NOT_RENEWABLE | PRICE | CRM — profildə göstərilir
+  lastError        String?
+  lastOrderId      String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@unique([userId, ref])
+  @@index([enabled, phone])
 }

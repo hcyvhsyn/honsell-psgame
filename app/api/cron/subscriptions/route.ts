@@ -14,6 +14,7 @@ import {
   recordSuccessfulInvite,
 } from "@/lib/referralCycle";
 import { awardStreamingReferralCommission } from "@/lib/streamingReferral";
+import { runCrmAutoRenewals, type CrmAutoRenewStats } from "@/lib/abunelik/autoRenew";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -301,6 +302,16 @@ export async function GET(req: Request) {
     void remind3AlreadyForThisExpiry; // reserved for future stricter check
   }
 
+  // ── 4. CRM abunəlikləri (Netflix kabineti, Spotify/YouTube Family, Individual) balansdan avtomatik uzatma ──
+  // Profil → Abunəliklərim-də açılır; bitməyə 4 gün qalmış (lib/abunelik/autoRenewShared.ts). Ayrıca cron
+  // yaratmırıq — serverin crontab-ında yalnız bu route var.
+  let crmAutoRenew: CrmAutoRenewStats | null = null;
+  try {
+    crmAutoRenew = await runCrmAutoRenewals();
+  } catch (err) {
+    stats.errors.push(`crm-auto-renew: ${(err as Error).message}`);
+  }
+
   // Admin digest (idempotent only by frequency — once per cron run; fine daily).
   if (adminDigest.length > 0) {
     try {
@@ -310,5 +321,5 @@ export async function GET(req: Request) {
     }
   }
 
-  return NextResponse.json({ ok: true, runAt: now.toISOString(), stats });
+  return NextResponse.json({ ok: true, runAt: now.toISOString(), stats, crmAutoRenew });
 }

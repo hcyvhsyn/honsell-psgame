@@ -1,5 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
+import { refundCrmRenewalToWallet } from "@/lib/crmRenewalRefund";
 
 /**
  * /abunelik — CRM (crm.honsell.site) müştəri abunəlikləri və saytdan yeniləmə.
@@ -8,6 +9,8 @@ import { prisma } from "@/lib/prisma";
  *   POST {CRM}/api/partner/renewals/quote                 → ödənişdən ƏVVƏL qiymətin server tərəfdə təsdiqi
  *   POST {CRM}/api/partner/renewals                        → ödəniş təsdiqləndi, CRM uzatsın (idempotent)
  *   CRM → POST /api/partner/crm-renewals/complete           → async növlərin nəticəsi (vendor / admin)
+ *   POST {CRM}/api/partner/renewal-intent                  → "Bitişdə nə edək?" seçimi (SLOT / FAMILY)
+ *   POST {CRM}/api/partner/store-auto-renew                → balansdan avtomatik uzatma açıq/bağlı (CRM bitiş sualını atlayır)
  *
  * Env: CRM_API_URL, CRM_PARTNER_API_KEY (Netflix/Spotify ilə eyni). Qiymət YALNIZ CRM-dən gəlir — klientin
  * göndərdiyi məbləğə heç vaxt güvənilmir.
@@ -33,7 +36,10 @@ export type CrmSubscriptionItem = {
   payments?: { paidAt: string; amountAzn: number; months: number | null }[];
   renewal: { mode: "INSTANT" | "ASYNC" | "MANUAL"; options: CrmRenewalOption[] } | null;
   blockedReason: string | null;
+  /** Yalnız SLOT/FAMILY, bitməmiş: CRM bitiş sualının cavabı (köhnə CRM-də yoxdur) — varsa kartda seçim göstərilir. */
+  renewalPlan?: { answer: RenewalPlanAnswer | null; askedAt: string | null } | null;
 };
+export type RenewalPlanAnswer = "continue" | "remind" | "stop";
 export type CrmSubscriptionsResponse = {
   phone9: string;
   customerName: string | null;
@@ -104,6 +110,23 @@ export function quoteCrmRenewal(input: { phone: string; ref: string; months: num
   return crmFetch<CrmQuote>("/api/partner/renewals/quote", { method: "POST", body: input });
 }
 
+/** "Bitişdə nə edək?" — CRM Kanban niyyətinə yazır (Netflix kabineti / Family). */
+export function setCrmRenewalIntent(input: { phone: string; ref: string; answer: RenewalPlanAnswer }) {
+  return crmFetch<{ ok: true; answer: RenewalPlanAnswer }>("/api/partner/renewal-intent", { method: "POST", body: input });
+}
+
+/**
+ * Balansdan avtomatik uzatma açıldı / bağlandı → CRM bu abunəliyə "davam edəcəksiniz?" sualı göndərmir.
+ * Heç vaxt throw etmir — CRM əlçatmaz olsa yalnız sual artıq gedə bilər (pul məsələsi deyil).
+ */
+export async function pushStoreAutoRenewFlag(input: { phone: string; ref: string; enabled: boolean }): Promise<void> {
+  try {
+    await crmFetch<{ ok: true }>("/api/partner/store-auto-renew", { method: "POST", body: input });
+  } catch (e) {
+    console.error("[crm] avtomatik uzatma bayrağı göndərilmədi", input.ref, e instanceof Error ? e.message : e);
+  }
+}
+
 export const CRM_RENEWAL_REF_PREFIX = "store:renewal:";
 export const crmRenewalExternalRef = (paymentTxId: string) => `${CRM_RENEWAL_REF_PREFIX}${paymentTxId}`;
 
@@ -134,9 +157,10 @@ export async function pushCrmRenewalToCrm(orderId: string): Promise<{ ok: true }
           ref: order.ref,
           months: order.months,
           amountAzn: order.amountAznCents / 100,
-          // CrmRenewalOrder ödəniş təsdiqlənən anda yaranır (finalizeCrmRenewalPayment)
+          // CrmRenewalOrder ödəniş təsdiqlənən anda yaranır (finalizeCrmRenewalPayment / balansdan avtomatik uzatma)
           paidAt: order.createdAt.toISOString(),
-          paymentSource: "EPOINT",
+          // EPOINT → CRM Epoint bank hesabına yazır; WALLET → bank sətri yoxdur (pul əvvəl balansa yüklənib)
+          paymentSource: order.paymentSource,
         },
       },
     );
@@ -155,6 +179,7 @@ export async function pushCrmRenewalToCrm(orderId: string): Promise<{ ok: true }
         ...(status === "FAILED" ? { failReason: "CRM uzada bilmədi — geri ödəniş lazımdır" } : {}),
       },
     });
+    if (status === "FAILED") await autoRefundWalletOrder(order.id);
     return { ok: true };
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
@@ -163,5 +188,23 @@ export async function pushCrmRenewalToCrm(orderId: string): Promise<{ ok: true }
       data: { crmSyncError: error.slice(0, 500), crmSyncAttemptAt: new Date() },
     });
     return { ok: false, error };
+  }
+}
+
+/**
+ * Balansdan avtomatik uzatma uğursuz oldu → pul dərhal balansa qayıdır (kart ödənişi admin qərarı ilə qalır:
+ * kartla ödəyən müştəri pulu karta istəyə bilər). CRM nəticəsi həm sinxron (`pushCrmRenewalToCrm`), həm
+ * async (/api/partner/crm-renewals/complete) gələ bilər — hər ikisi bunu çağırır, qaytarma bir dəfədir.
+ */
+export async function autoRefundWalletOrder(orderId: string): Promise<void> {
+  const order = await prisma.crmRenewalOrder.findUnique({
+    where: { id: orderId },
+    select: { paymentSource: true, status: true },
+  });
+  if (order?.paymentSource !== "WALLET" || order.status !== "FAILED") return;
+  try {
+    await refundCrmRenewalToWallet(orderId, "auto:wallet-renewal");
+  } catch (e) {
+    console.error("[crm-renewal] balansa avtomatik qaytarma", orderId, e);
   }
 }

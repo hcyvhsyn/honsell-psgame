@@ -10,6 +10,13 @@ import { renewalCharge } from "../lib/abunelik/charge";
 import { CRM_PLACEHOLDER_EMAIL_SUFFIX, crmPlaceholderEmail, isCrmPlaceholderEmail } from "../lib/crmAccountEmail";
 import { readSessionUserId, signSessionValue } from "../lib/sessionToken";
 import { applySiteCharges } from "../lib/abunelik/paymentHistory";
+import {
+  AUTO_RENEW_DAYS_BEFORE,
+  AUTO_RENEW_GRACE_DAYS,
+  autoRenewDecision,
+  pickAutoRenewMonths,
+  walletRenewalCharge,
+} from "../lib/abunelik/autoRenewShared";
 
 // ── Nömrə ──
 const az = { e164: "+994501234567", phone9: "501234567" };
@@ -101,6 +108,48 @@ assert.ok(("x" + CRM_PLACEHOLDER_EMAIL_SUFFIX).endsWith("@crm.honsell.invalid"))
   assert.equal(out[0].payments![1].viaSite, undefined);
   assert.equal(out[1].payments![0].amountAzn, 8, "eyni an, başqa abunəlik — əvəz olunmur");
   assert.equal(out[2].payments, undefined, "köhnə CRM (payments yoxdur) sınmır");
+}
+
+// ── Balansdan avtomatik uzatma ──
+{
+  const opts = { options: [{ months: 1 }, { months: 3 }] };
+  const base = { status: "ACTIVE", endDate: "2026-12-10T00:00:00.000Z", renewal: opts, blockedReason: null };
+  assert.equal(autoRenewDecision({ ...base, daysLeft: AUTO_RENEW_DAYS_BEFORE + 1 }, null), "WAIT", "hələ tezdir");
+  assert.equal(autoRenewDecision({ ...base, daysLeft: AUTO_RENEW_DAYS_BEFORE }, null), "DUE");
+  assert.equal(autoRenewDecision({ ...base, daysLeft: 0 }, null), "DUE", "bu gün bitir");
+  assert.equal(autoRenewDecision({ ...base, daysLeft: -AUTO_RENEW_GRACE_DAYS }, null), "DUE", "bitib, güzəşt günü");
+  assert.equal(autoRenewDecision({ ...base, daysLeft: -AUTO_RENEW_GRACE_DAYS - 1 }, null), "WAIT", "çoxdan bitib");
+  assert.equal(autoRenewDecision({ ...base, daysLeft: 2 }, base.endDate), "DONE", "bu dövr artıq uzadılıb");
+  assert.equal(autoRenewDecision({ ...base, daysLeft: 2 }, "2026-11-10T00:00:00.000Z"), "DUE", "köhnə dövr — yeni dövr uzadılır");
+  assert.equal(autoRenewDecision({ ...base, daysLeft: 2, blockedReason: "OPEN_RENEWAL" }, null), "BLOCKED");
+  assert.equal(autoRenewDecision({ ...base, daysLeft: 2, renewal: null }, null), "BLOCKED");
+  assert.equal(autoRenewDecision({ ...base, status: "PENDING", daysLeft: 1 }, null), "WAIT", "hazırlanan");
+  assert.equal(autoRenewDecision({ ...base, daysLeft: null }, null), "WAIT");
+
+  assert.equal(pickAutoRenewMonths(opts.options, 3), 3);
+  assert.equal(pickAutoRenewMonths([{ months: 6 }, { months: 3 }], 1), 3, "seçilən yoxdursa ən qısa");
+  assert.equal(pickAutoRenewMonths([], 1), null);
+
+  // Balansdan: qiymət + 3%, Epoint 5 ₼ minimumu YOXDUR
+  assert.deepEqual(walletRenewalCharge(3), { priceCents: 300, serviceFeeCents: 9, chargeCents: 309 });
+  assert.deepEqual(walletRenewalCharge(12), { priceCents: 1200, serviceFeeCents: 36, chargeCents: 1236 });
+
+  // Balans ödənişi CRM tarixçəsində yoxdursa (Family/NI/PS bank sətrindən gəlir) əlavə olunur, kart ödənişi yox
+  const at = "2026-11-20T10:00:00.000Z";
+  const items = [{ ref: "fam:x", payments: [{ paidAt: "2026-10-20T10:00:00.000Z", amountAzn: 6, months: 1 }] }];
+  const out = applySiteCharges(items, [
+    { ref: "fam:x", createdAt: new Date(at), chargedAznCents: 618, months: 1, paymentSource: "WALLET" },
+    { ref: "fam:x", createdAt: new Date("2026-09-20T10:00:00.000Z"), chargedAznCents: 618, months: 1, paymentSource: "EPOINT" },
+  ]);
+  assert.equal(out[0].payments!.length, 2, "kart ödənişi CRM-də yoxdursa uydurulmur");
+  assert.deepEqual(out[0].payments![0], { paidAt: at, amountAzn: 6.18, months: 1, viaSite: true, viaWallet: true });
+  assert.equal(out[0].payments![1].amountAzn, 6);
+  // CRM-də varsa təkrarlanmır, sadəcə nişanlanır
+  const out2 = applySiteCharges([{ ref: "fam:x", payments: [{ paidAt: at, amountAzn: 6, months: 1 }] }], [
+    { ref: "fam:x", createdAt: new Date(at), chargedAznCents: 618, months: 1, paymentSource: "WALLET" },
+  ]);
+  assert.equal(out2[0].payments!.length, 1);
+  assert.equal(out2[0].payments![0].viaWallet, true);
 }
 
 console.log("crmRenewal: bütün testlər keçdi");

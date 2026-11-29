@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requirePartnerKey } from "@/lib/partnerAuth";
+import { autoRefundWalletOrder } from "@/lib/crmRenewals";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -43,5 +44,7 @@ export async function POST(req: Request) {
       ...(status === "FAILED" ? { failReason: String(body?.reason || "CRM uzada bilmədi — geri ödəniş lazımdır").slice(0, 500) } : {}),
     },
   });
+  // Balansdan avtomatik uzatma idisə pul dərhal balansa qayıdır (kart ödənişi admin qərarıdır).
+  if (status === "FAILED") await autoRefundWalletOrder(order.id);
   return NextResponse.json({ ok: true, alreadyCompleted: false });
 }

@@ -15,7 +15,8 @@ export default function AdminCrmRenewalsPage() {
         </p>
         <p className="mt-2 text-xs text-zinc-500">
           «Uğursuz» sifarişdə müştəriyə pul qaytarılmalıdır — «Cüzdana qaytar» CRM qiymətini cüzdana yazır (bir dəfə).
-          Kart geri ödənişi lazımdırsa Epoint kabinetindən edin.
+          Kart geri ödənişi lazımdırsa Epoint kabinetindən edin. «Balansdan avtomatik» sifarişlər (müştəri profildə
+          avtomatik uzatmanı açıb, gündəlik cron balansdan tutur) uğursuz olanda pul balansa özü qayıdır.
         </p>
       </div>
       <CrmRenewalsAdminClient />

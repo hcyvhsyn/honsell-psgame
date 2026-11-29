@@ -12,6 +12,8 @@ type Row = {
   months: number;
   amountAznCents: number;
   chargedAznCents: number;
+  /** EPOINT (kartla) | WALLET (balansdan avtomatik uzatma) */
+  paymentSource?: string;
   /** 3% xidmət haqqı (ödəniş metadata-sından; köhnə sifarişlərdə 0). */
   serviceFeeCents: number;
   status: "PENDING" | "SUCCESS" | "FAILED";
@@ -144,13 +146,16 @@ export default function CrmRenewalsAdminClient() {
                   </span>
                   <span className="rounded-full bg-zinc-100 px-2 py-0.5 font-semibold text-zinc-700">{KIND[r.kind] ?? r.kind}</span>
                   <span className="font-mono text-zinc-500">{r.orderCode}</span>
+                  {r.paymentSource === "WALLET" && (
+                    <span className="rounded-full bg-violet-100 px-2 py-0.5 font-semibold text-violet-800">Balansdan avtomatik</span>
+                  )}
                   {r.crmStatus && <span className="text-zinc-500">· {CRM_STATUS[r.crmStatus] ?? r.crmStatus}</span>}
                 </div>
                 <p className="text-sm font-semibold text-zinc-900">
                   {r.title} · {r.months} ay · {(r.amountAznCents / 100).toFixed(2)} ₼
                   {r.chargedAznCents !== r.amountAznCents && (
                     <span className="ml-1 text-xs font-normal text-zinc-500">
-                      (kartdan {(r.chargedAznCents / 100).toFixed(2)} ₼
+                      ({r.paymentSource === "WALLET" ? "balansdan" : "kartdan"} {(r.chargedAznCents / 100).toFixed(2)} ₼
                       {r.serviceFeeCents > 0 && ` · haqq ${(r.serviceFeeCents / 100).toFixed(2)} ₼`}
                       {r.chargedAznCents > r.amountAznCents + r.serviceFeeCents && ", min. 5 ₼ fərqi cüzdana"})
                     </span>
@@ -166,7 +171,13 @@ export default function CrmRenewalsAdminClient() {
                 {r.failReason && <p className="text-xs text-red-700">Səbəb: {r.failReason}</p>}
                 {r.status === "FAILED" && (
                   <p className={`text-xs font-bold ${r.refundStatus ? "text-emerald-700" : "text-red-700"}`}>
-                    {r.refundStatus === "WALLET" ? "Cüzdana qaytarılıb" : r.refundStatus ? `Qaytarılıb (${r.refundStatus})` : "Geri ödəniş lazımdır"}
+                    {r.refundStatus === "WALLET"
+                      ? r.paymentSource === "WALLET"
+                        ? "Balansa avtomatik qaytarılıb"
+                        : "Cüzdana qaytarılıb"
+                      : r.refundStatus
+                        ? `Qaytarılıb (${r.refundStatus})`
+                        : "Geri ödəniş lazımdır"}
                   </p>
                 )}
               </div>

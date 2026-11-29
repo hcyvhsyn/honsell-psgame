@@ -17,7 +17,8 @@ import { sendAdminOrderNotification } from "@/lib/resend";
 export const CRM_RENEWAL_FLOW = "crm-renewal";
 
 export type CrmRenewalPaymentMetadata = {
-  gateway: "epoint";
+  /** wallet — balansdan avtomatik uzatma (lib/abunelik/autoRenew.ts): Transaction type CRM_RENEWAL, Epoint-ə getmir. */
+  gateway: "epoint" | "wallet";
   flow: typeof CRM_RENEWAL_FLOW;
   orderCode: string;
   createdAt: string;
@@ -51,6 +52,7 @@ export function parseCrmRenewalMetadata(value: string | null): CrmRenewalPayment
   }
 }
 
+/** Balans ödənişi (gateway "wallet") da true qaytarır — o, artıq SUCCESS-dir, finalize PENDING guard-ı ilə heç nə etmir. */
 export function isCrmRenewalPayment(metadata: string | null): boolean {
   return parseCrmRenewalMetadata(metadata) != null;
 }

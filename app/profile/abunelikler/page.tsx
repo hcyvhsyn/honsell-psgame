@@ -4,8 +4,10 @@ import { getCurrentUser } from "@/lib/auth";
 import { isAbunelikEnabled, isPhoneVerificationFresh } from "@/lib/abunelik/session";
 import { formatAzPhone, normalizeAzPhone } from "@/lib/abunelik/phoneFormat";
 import AbunelikClient from "@/components/abunelik/AbunelikClient";
-import { PastSubscriptions, PsPlusPromo, SiteActiveSubscriptions, loadSiteSubscriptions } from "./SiteSubscriptions";
+import { PastSubscriptions, SiteActiveSubscriptions, loadSiteSubscriptions, siteCardSlots } from "./SiteSubscriptions";
+import { ServiceCatalog } from "./ServiceCatalog";
 import ProfilePageHeader from "@/components/profile/ProfilePageHeader";
+import { SubscriptionSummary } from "@/components/profile/subscriptionUi";
 
 export const dynamic = "force-dynamic";
 
@@ -15,10 +17,11 @@ export const metadata: Metadata = {
 };
 
 /**
- * Profil → Abunəliklərim (2026-11: "Aktiv abunəliklər" ilə birləşdi). Yuxarıda saytdan alınanlar
- * (`SiteSubscriptions` — PS Plus/EA Play avtomatik yeniləmə ilə), aşağıda WhatsApp ilə alınanlar:
- * CRM-dəki bütün abunəliklər (Netflix kabineti, Spotify/YouTube Family, Netflix/Spotify
- * Individual, PS Plus; aktiv + son 45 gün bitmiş), giriş məlumatları və CRM qiyməti ilə kartla yeniləmə.
+ * Profil → Abunəliklərim (2026-11: "Aktiv abunəliklər" ilə birləşdi). BÜTÜN abunəliklər bir siyahıda, ən tez
+ * bitən yuxarıda, üstündə xülasə: saytdan alınanlar (`SiteSubscriptions` — PS Plus/EA Play avtomatik yeniləmə ilə)
+ * və WhatsApp ilə alınanlar — CRM-dəki bütün abunəliklər (Netflix kabineti, Spotify/YouTube Family, Netflix/Spotify
+ * Individual, PS Plus; aktiv + son 45 gün bitmiş), giriş məlumatları + "Necə daxil olum?", CRM qiyməti ilə kartla
+ * yeniləmə və balansdan avtomatik uzatma. Hər kartda "Problem var?" — hazır mətnli WhatsApp.
  * Müştəri bunları YALNIZ burada, saytda daxil olanda görür. Data istifadəçinin WhatsApp ilə sübut olunmuş
  * nömrəsi (`User.verifiedPhone`) ilə CRM-dən çəkilir — sübut yoxdursa / köhnədirsə səhifə kodla təsdiq istəyir.
  */
@@ -30,26 +33,31 @@ export default async function ProfileAbunelikPage() {
   const verified = !!user.verifiedPhone && isPhoneVerificationFresh(user.phoneVerifiedAt);
   const suggested = normalizeAzPhone(user.verifiedPhone ?? user.phone)?.e164;
   const site = await loadSiteSubscriptions(user);
-  // Sıra (2026-11 redizayn): aktivlər → WhatsApp ilə alınanlar → bitmişlər → PS Plus təklifi.
-  // Əvvəl boş "PS Plus" bloku ən yuxarıda idi və əsas (CRM) abunəlikləri aşağı itələyirdi.
+  const slots = siteCardSlots(site);
+  // Sıra (2026-11 redizayn): xülasə → bütün abunəliklər bir siyahıda (sayt + WhatsApp, ən tez bitən yuxarıda)
+  // → bitmişlər → bütün xidmətlər (yeni abunəlik).
   return (
     <div className="space-y-5">
       <ProfilePageHeader title="Abunəliklərim" />
 
-      <SiteActiveSubscriptions data={site} />
-
-      {crmEnabled && (
+      {crmEnabled ? (
         <section id="whatsapp" className="scroll-mt-28">
           <AbunelikClient
             mode="profile"
             initialVerified={verified}
             defaultPhone={suggested ? formatAzPhone(suggested) : ""}
+            siteCards={slots}
           />
         </section>
+      ) : (
+        <>
+          <SubscriptionSummary entries={slots.map((s) => s.summary)} />
+          <SiteActiveSubscriptions data={site} />
+        </>
       )}
 
       <PastSubscriptions rows={site.past} />
-      {!site.hasActivePsPlus && <PsPlusPromo />}
+      <ServiceCatalog />
     </div>
   );
 }
