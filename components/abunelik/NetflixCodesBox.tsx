@@ -29,6 +29,7 @@ const KIND_LABEL: Record<string, string> = {
   netflix_household_code: "Doğrulama kodu",
   netflix_travel: "Müvəqqəti giriş kodu",
   netflix_signin: "Giriş kodu",
+  netflix_code_other: "Netflix kodu",
 };
 
 function leftLabel(expiresAt: string, now: number): string | null {
