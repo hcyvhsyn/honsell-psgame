@@ -8,7 +8,7 @@ import {
   isValidWorkPlanType,
   type PlatformCategory,
 } from "@/lib/platformSubscriptions";
-import { isCrmPriced, keepCrmPrice } from "@/lib/crmSubscriptionPrice";
+import { isAdminPriceLocked, keepCrmPrice, lockedAdminPrice, withCrmActivation } from "@/lib/crmSubscriptionPrice";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -102,9 +102,13 @@ export async function POST(req: Request) {
             })
           : null;
       const referral = readReferralSettings(existing?.metadata);
-      // Music paketi CRM qiymətlidirsə (metadata.crmPrice) qiymət yalnız CRM-dən gəlir — bu köhnə
-      // ümumi platforma API-si də onu dəyişməməli və kilidi silməməlidir (UI yalnız WORK üçündür).
-      const crmLocked = Boolean(existing && isCrmPriced(existing.metadata));
+      // Music paketinin qiyməti YALNIZ CRM-dəndir (isAdminPriceLocked) — bu köhnə ümumi platforma API-si də onu
+      // yazmamalı və kilidi silməməlidir (UI yalnız WORK üçündür). WORK paketləri əvvəlki kimi burada qiymətlənir.
+      const crmLocked = isAdminPriceLocked("PLATFORM", {
+        category,
+        musicBrand: category === "MUSIC" ? musicBrand : null,
+      });
+      const lockedPrice = crmLocked ? lockedAdminPrice(existing, Boolean(isActive ?? true)) : null;
       const existingOpc = Number(
         (existing?.metadata as Record<string, unknown> | null | undefined)?.originalPriceAznCents,
       );
@@ -147,10 +151,10 @@ export async function POST(req: Request) {
         title: String(title).trim(),
         description: typeof description === "string" ? description : null,
         imageUrl: typeof imageUrl === "string" ? imageUrl : null,
-        priceAznCents: crmLocked && existing ? existing.priceAznCents : Math.round(priceAzn * 100),
-        isActive: Boolean(isActive ?? true),
+        priceAznCents: lockedPrice ? lockedPrice.priceAznCents : Math.round(priceAzn * 100),
+        isActive: lockedPrice ? lockedPrice.isActive : Boolean(isActive ?? true),
         // Metadata sıfırdan qurulur — CRM qiymət kilidi (crmPrice) köhnədən köçürülür.
-        metadata: keepCrmPrice(
+        metadata: withCrmActivation(keepCrmPrice(
           {
             category,
             ...(typeof terms === "string" && terms.trim()
@@ -165,7 +169,7 @@ export async function POST(req: Request) {
             referralPct: referral.referralEnabled ? referral.referralPct : 0,
           },
           existing?.metadata,
-        ),
+        ), lockedPrice?.waitForCrm ?? false),
         sortOrder: Number(sortOrder || 0),
       };
 

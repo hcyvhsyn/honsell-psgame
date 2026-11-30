@@ -225,10 +225,16 @@ Tək mənbə: [lib/streamingAccess.ts](lib/streamingAccess.ts) (client-safe). Ad
   dəyişiklik lazım olmadı). **`activeAzn` = yalnız ipucu**: Netflix (otaq + öz hesab) və Spotify alış səhifəsində,
   saytınkından ucuzdursa, "Aktiv abunəçilər uzadanda: X ₼" (`crmRenewalHintCents`). Ana səhifə vitrinində YOX (keş
   forması dəyişmir). Profildən uzatmanın qiyməti onsuz da CRM-dən canlı gəlir (`quoteCrmRenewal`).
-- **`metadata.crmPrice` = kilid** (`{ key, newAznCents, activeAznCents, syncedAt }`): `/admin/streaming` cədvəlində xana
-  read-only + "CRM" nişanı, paket modalında və `/admin/music`-də qiymət sahələri bağlıdır; server də (`UPSERT_PRODUCT`,
-  `SAVE_PRICE_GRID`, köhnə `/api/admin/platforms`) gələn qiyməti / köhnə qiyməti yox sayır. `release` kilidi götürür
-  (qiymət qalır) → paket yenidən admin-dən redaktə olunur.
+- **Qiymət store admin-də HEÇ VAXT yazılmır** (2026-11-30, sahibin qərarı — `isAdminPriceLocked`): bütün STREAMING +
+  music PLATFORM paketləri kilidlidir, CRM qiyməti gəlib-gəlməməsindən asılı olmayaraq (əvvəl yalnız `metadata.crmPrice`
+  olanlar kilidli idi və HBO Max/Prime kimi bağlanmamış planlar saytda əl ilə qiymətlənirdi). `/admin/streaming` cədvəli
+  artıq "satışda / söndürülüb" açarlarıdır (`SAVE_PRICE_GRID` `cells[].on`), paket modalında və `/admin/music`-də qiymət
+  sahələri bağlıdır; server də (`UPSERT_PRODUCT`, `SAVE_PRICE_GRID`, köhnə `/api/admin/platforms`) gələn qiyməti yox sayır
+  (`lockedAdminPrice`). **Qiymətsiz paket aktiv ola bilməz**: yeni xana / qiymətsiz paket açılanda `priceAznCents = 0`,
+  passiv + `metadata.crmActivateOnPrice` → CRM ilk qiyməti göndərəndə `/api/partner/subscription-prices` onu özü satışa
+  çıxarır. Xanada nişanlar: "CRM" (CRM qiyməti), "CRM-də bağlanmayıb" (köhnə sayt qiyməti — CRM /pricing → Sayt
+  qiymətləri-ndə bağla), "CRM qiyməti gözlənilir". `metadata.crmPrice` = CRM-in son qiyməti (`{ key, newAznCents,
+  activeAznCents, syncedAt }`); `release` onu silir, amma qiymət yenə admin-dən yazılmır (donur). WORK (LinkedIn) istisnadır.
 - ⚠️ **Paket metadata-sını yazan HƏR admin yolu `crmPrice`-ı saxlamalıdır** — sıfırdan quranlar (`buildProductMetadata`,
   music `UPSERT_PRODUCT`, platforms `UPSERT`) `keepCrmPrice` ilə, qalanları (`applyDerived`, `SET_SERVICE_*`, referal,
   vitrin bayrağı) `...meta` yayaraq. Yeni yazma yolunda da — yoxsa kilid səssizcə itir və admin qiyməti satılır.
@@ -238,6 +244,26 @@ Tək mənbə: [lib/streamingAccess.ts](lib/streamingAccess.ts) (client-safe). Ad
   `/streaming/*`, `/music/*` (Spotify ISR-dir). Yalnız material dəyişiklikdə (qiymət / CRM qiyməti / release) — eyni
   dəyərlə təkrar sinxron keşi pozmur. Music admin də indi "home" tag-ını təmizləyir (əvvəl yalnız path idi).
 - Cavab / body formasını dəyişəndə CRM tərəfini də yenilə — CRM bu müqaviləyə görə yazılıb.
+
+# Streaming stoku = CRM boş slotları (2026-11-30)
+
+Sahibin qərarı: **HBO Max / Prime Video kimi ortaq-hesab planları CRM-dəki boş slot qədər satılır, Netflix stoksuz.**
+Tək mənbə: [lib/streamingStockShared.ts](lib/streamingStockShared.ts) (saf, `npm run test:streamingstock`) +
+[lib/crmStreamingStock.ts](lib/crmStreamingStock.ts) (server).
+
+- CRM `GET /api/partner/streaming-stock` → `{ plans: { [planKey]: { group, free } } }` — `planKey` = paketin
+  `metadata.service`, CRM-də `StorePriceBinding` ilə slot provayderinə (`slot:<platformName>` → qrup "HboMAX" /
+  "Amazon Prime Video") bağlıdır; `free` = aktiv master hesablarda `EMPTY` slot. **Cavabda olmayan plan limitsizdir**:
+  Netflix (sifariş CRM gözləmə siyahısına gedir), music, CRM-də bağlanmamış planlar.
+- Satıla bilən = qrupun boş slotları − saytda ödənilib hələ təsdiqlənməmiş streaming sifarişləri (`SERVICE_PURCHASE`
+  `PENDING`, son 7 gün, nəfər sayı ilə) — eyni provayderin planları slotları bölüşür. 2 nəfərlik paket 2 yer istəyir.
+- Vitrin: alış səhifələri ISR-dir (`revalidate = 1800`) — stok SERVER-də render olunmur, client
+  `useStreamingAvailability()` → `GET /api/streaming/stock` (60 san. proses keşi) oxuyur; `StreamingPlanPicker` "Stokda
+  yoxdur" göstərir. Yüklənənə qədər satışdadır sayılır.
+- **Checkout** (`/api/cart/checkout`) CRM-i təzə oxuyur və çatmırsa 409 `OUT_OF_STOCK`. CRM əlçatmazdırsa BLOKLAMIR
+  (3 san. timeout) — HBO/Prime sifarişi onsuz da admin təsdiqindən keçir.
+- `/admin/streaming` paylaşımlı planda "Stok — CRM boş slotları: N yer". Köhnə əl stoku (`StreamingStock`, `StockPanel`)
+  işlənmir — data qalıb, yalnız köhnə (plansız) xidmət bölməsində görünür.
 
 # Minimum sifariş məbləği
 

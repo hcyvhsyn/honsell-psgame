@@ -2,9 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { uploadAdminImage } from "@/lib/uploadImageClient";
-import { Loader2, Plus, Edit2, Upload, X, Trash2, Check, Pencil } from "lucide-react";
+import { Loader2, Plus, Edit2, Upload, Trash2 } from "lucide-react";
 import { useDialog } from "@/lib/dialogs";
-import { CRM_PRICE_LOCK_NOTE, readCrmPrice } from "@/lib/crmSubscriptionPrice";
+import { CRM_PRICE_LOCK_NOTE, CRM_PRICE_PENDING_NOTE, readCrmPrice, waitsCrmPrice } from "@/lib/crmSubscriptionPrice";
 
 type Product = {
   id: string;
@@ -100,9 +100,6 @@ export default function MusicAdminClient() {
   }, [editingId, products]);
 
   // Inline qiymət
-  const [priceEditId, setPriceEditId] = useState<string | null>(null);
-  const [priceEditValue, setPriceEditValue] = useState("");
-  const [priceEditOriginalValue, setPriceEditOriginalValue] = useState("");
   const [rowBusyId, setRowBusyId] = useState<string | null>(null);
   const [rowError, setRowError] = useState<{ id: string; msg: string } | null>(null);
 
@@ -111,7 +108,7 @@ export default function MusicAdminClient() {
   const productImageInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
   // Quick-add
-  const [quickAdd, setQuickAdd] = useState<Record<string, { durationMonths: string; priceAzn: string }>>({});
+  const [quickAdd, setQuickAdd] = useState<Record<string, { durationMonths: string }>>({});
   const [quickAddBusy, setQuickAddBusy] = useState<string | null>(null);
   const [quickAddError, setQuickAddError] = useState<{ code: string; msg: string } | null>(null);
 
@@ -352,8 +349,6 @@ export default function MusicAdminClient() {
           description: String(editForm.description ?? ""),
           durationMonths: editForm.durationMonths === "" ? null : Number(editForm.durationMonths),
           terms: String(editForm.terms ?? ""),
-          priceAzn: Number(editForm.priceAzn),
-          originalPriceAzn: String(editForm.originalPriceAzn ?? "").trim() === "" ? null : Number(editForm.originalPriceAzn),
           planTier: String(editForm.planTier ?? ""),
           accountSlots: String(editForm.accountSlots ?? "").trim() === "" ? null : Number(editForm.accountSlots),
           isActive: editForm.isActive,
@@ -411,59 +406,6 @@ export default function MusicAdminClient() {
     };
   }
 
-  function startPriceEdit(p: Product) {
-    const m = readMeta(p);
-    setRowError(null);
-    setPriceEditId(p.id);
-    setPriceEditValue((p.priceAznCents / 100).toFixed(2));
-    setPriceEditOriginalValue(m.originalPriceAznCents != null ? (m.originalPriceAznCents / 100).toFixed(2) : "");
-  }
-  function cancelPriceEdit() {
-    setPriceEditId(null);
-    setPriceEditValue("");
-    setPriceEditOriginalValue("");
-    setRowError(null);
-  }
-
-  async function savePriceInline(p: Product) {
-    const value = Number(String(priceEditValue).replace(",", "."));
-    if (!Number.isFinite(value) || value <= 0) {
-      setRowError({ id: p.id, msg: "Qiymət düzgün deyil" });
-      return;
-    }
-    const originalRaw = String(priceEditOriginalValue).replace(",", ".").trim();
-    let originalPriceAzn: number | null = null;
-    if (originalRaw !== "") {
-      originalPriceAzn = Number(originalRaw);
-      if (!Number.isFinite(originalPriceAzn) || originalPriceAzn <= 0) {
-        setRowError({ id: p.id, msg: "Köhnə qiymət düzgün deyil" });
-        return;
-      }
-      if (originalPriceAzn <= value) {
-        setRowError({ id: p.id, msg: "Köhnə qiymət hazırkı qiymətdən böyük olmalıdır" });
-        return;
-      }
-    }
-    setRowBusyId(p.id);
-    setRowError(null);
-    try {
-      const res = await fetch("/api/admin/music", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(productPayload(p, { priceAzn: value, originalPriceAzn })),
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        setRowError({ id: p.id, msg: String(data.error ?? res.status) });
-        return;
-      }
-      cancelPriceEdit();
-      await load(true);
-    } finally {
-      setRowBusyId(null);
-    }
-  }
-
   async function toggleActiveInline(p: Product) {
     setRowBusyId(p.id);
     setRowError(null);
@@ -519,18 +461,14 @@ export default function MusicAdminClient() {
 
   // ─── Quick-add ────────────────────────────────────────────────────────────
   function getQuickAdd(code: string) {
-    return quickAdd[code] ?? { durationMonths: "1", priceAzn: "" };
+    return quickAdd[code] ?? { durationMonths: "1" };
   }
-  function patchQuickAdd(code: string, patch: Partial<{ durationMonths: string; priceAzn: string }>) {
+  function patchQuickAdd(code: string, patch: Partial<{ durationMonths: string }>) {
     setQuickAdd((prev) => ({ ...prev, [code]: { ...getQuickAdd(code), ...patch } }));
   }
   async function submitQuickAdd(code: string) {
     const qa = getQuickAdd(code);
-    const value = Number(String(qa.priceAzn).replace(",", "."));
-    if (!Number.isFinite(value) || value <= 0) {
-      setQuickAddError({ code, msg: "Qiymət düzgün deyil" });
-      return;
-    }
+    // Qiymət CRM-dəndir: paket qiymətsiz yaranır, CRM ilk qiyməti göndərəndə özü satışa çıxır.
     const months = qa.durationMonths === "" ? null : Number(qa.durationMonths);
     setQuickAddBusy(code);
     setQuickAddError(null);
@@ -542,7 +480,6 @@ export default function MusicAdminClient() {
           action: "UPSERT_PRODUCT",
           service: code,
           durationMonths: months,
-          priceAzn: value,
           isActive: true,
           sortOrder: 0,
         }),
@@ -552,7 +489,6 @@ export default function MusicAdminClient() {
         setQuickAddError({ code, msg: String(data.error ?? res.status) });
         return;
       }
-      patchQuickAdd(code, { priceAzn: "" });
       await load(true);
     } finally {
       setQuickAddBusy(null);
@@ -740,7 +676,6 @@ export default function MusicAdminClient() {
               <div className="divide-y divide-admin-line">
                 {items.map((p) => {
                   const m = readMeta(p);
-                  const editing = priceEditId === p.id;
                   const busy = rowBusyId === p.id;
                   const err = rowError?.id === p.id ? rowError.msg : null;
                   const hasDiscount = m.originalPriceAznCents != null;
@@ -807,82 +742,33 @@ export default function MusicAdminClient() {
                       </div>
 
                       <div className="flex min-w-[200px] items-center gap-2">
-                        {crm ? (
-                          // Qiymət CRM /pricing-dən gəlir — burada redaktə olunmur.
-                          <span
-                            title={`${CRM_PRICE_LOCK_NOTE}${
-                              crm.activeAznCents != null ? ` · aktiv abunəçi: ${(crm.activeAznCents / 100).toFixed(2)} AZN` : ""
-                            }`}
-                            className="inline-flex items-center gap-2 px-2 py-1"
-                          >
-                            <span className="tabular-nums font-semibold text-zinc-900">{(p.priceAznCents / 100).toFixed(2)} AZN</span>
-                            {hasDiscount && (
-                              <span className="text-xs text-zinc-500 line-through">{((m.originalPriceAznCents as number) / 100).toFixed(2)}</span>
-                            )}
-                            <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-bold text-sky-700">CRM</span>
+                        {/* Qiymət YALNIZ CRM /pricing-dəndir (isAdminPriceLocked) — burada redaktə olunmur. */}
+                        <span
+                          title={
+                            crm
+                              ? `${CRM_PRICE_LOCK_NOTE}${
+                                  crm.activeAznCents != null ? ` · aktiv abunəçi: ${(crm.activeAznCents / 100).toFixed(2)} AZN` : ""
+                                }`
+                              : p.priceAznCents > 0
+                                ? "Köhnə sayt qiyməti — CRM /pricing → Sayt qiymətləri-ndə planı bağla"
+                                : CRM_PRICE_PENDING_NOTE
+                          }
+                          className="inline-flex items-center gap-2 px-2 py-1"
+                        >
+                          <span className="tabular-nums font-semibold text-zinc-900">
+                            {p.priceAznCents > 0 ? `${(p.priceAznCents / 100).toFixed(2)} AZN` : "—"}
                           </span>
-                        ) : editing ? (
-                          <>
-                            <label className="flex flex-col gap-0.5">
-                              <span className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500">Satış qiyməti</span>
-                              <input
-                                autoFocus
-                                type="number"
-                                step="0.01"
-                                value={priceEditValue}
-                                onChange={(e) => setPriceEditValue(e.target.value)}
-                                onKeyDown={(e) => {
-                                  if (e.key === "Enter") savePriceInline(p);
-                                  if (e.key === "Escape") cancelPriceEdit();
-                                }}
-                                className="w-24 rounded border border-violet-500/60 bg-admin-card px-2 py-1 text-sm text-zinc-900 outline-none focus:border-violet-400"
-                              />
-                            </label>
-                            <label className="flex flex-col gap-0.5">
-                              <span className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500">Köhnə qiymət</span>
-                              <input
-                                type="number"
-                                step="0.01"
-                                value={priceEditOriginalValue}
-                                placeholder="endirim yox"
-                                onChange={(e) => setPriceEditOriginalValue(e.target.value)}
-                                onKeyDown={(e) => {
-                                  if (e.key === "Enter") savePriceInline(p);
-                                  if (e.key === "Escape") cancelPriceEdit();
-                                }}
-                                className="w-24 rounded border border-admin-line bg-admin-card px-2 py-1 text-sm text-zinc-900 outline-none focus:border-violet-400"
-                              />
-                            </label>
-                            <span className="self-end pb-1.5 text-xs text-zinc-500">AZN</span>
-                            <button
-                              type="button"
-                              onClick={() => savePriceInline(p)}
-                              disabled={busy}
-                              className="grid h-7 w-7 place-items-center self-end rounded bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/25 disabled:opacity-50"
-                            >
-                              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={cancelPriceEdit}
-                              className="grid h-7 w-7 place-items-center self-end rounded bg-admin-chip text-zinc-600 hover:text-zinc-900"
-                            >
-                              <X className="h-4 w-4" />
-                            </button>
-                          </>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => startPriceEdit(p)}
-                            className="group inline-flex items-center gap-2 rounded-md px-2 py-1 transition hover:bg-admin-chip2"
-                          >
-                            <span className="tabular-nums font-semibold text-zinc-900">{(p.priceAznCents / 100).toFixed(2)} AZN</span>
-                            {hasDiscount && (
-                              <span className="text-xs text-zinc-500 line-through">{((m.originalPriceAznCents as number) / 100).toFixed(2)}</span>
-                            )}
-                            <Pencil className="h-3.5 w-3.5 text-zinc-600 transition group-hover:text-violet-600" />
-                          </button>
-                        )}
+                          {hasDiscount && (
+                            <span className="text-xs text-zinc-500 line-through">{((m.originalPriceAznCents as number) / 100).toFixed(2)}</span>
+                          )}
+                          {crm ? (
+                            <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-bold text-sky-700">CRM</span>
+                          ) : (
+                            <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-700">
+                              {p.priceAznCents > 0 ? "CRM-də bağlanmayıb" : waitsCrmPrice(p.metadata) ? "CRM qiyməti gözlənilir" : "qiymət yoxdur"}
+                            </span>
+                          )}
+                        </span>
                       </div>
 
                       <button
@@ -931,19 +817,7 @@ export default function MusicAdminClient() {
                       className="w-20 rounded border border-admin-line bg-admin-card px-2 py-1 text-sm text-zinc-900"
                     />
                   </label>
-                  <label className="flex flex-col gap-0.5 text-xs text-zinc-500">
-                    Qiymət (AZN)
-                    <input
-                      type="number"
-                      step="0.01"
-                      value={qa.priceAzn}
-                      onChange={(e) => patchQuickAdd(platform.code, { priceAzn: e.target.value })}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") submitQuickAdd(platform.code);
-                      }}
-                      className="w-28 rounded border border-admin-line bg-admin-card px-2 py-1 text-sm text-zinc-900"
-                    />
-                  </label>
+                  <span className="pb-2 text-xs text-zinc-500">Qiymət CRM /pricing-dən gələcək</span>
                   <button
                     type="button"
                     onClick={() => submitQuickAdd(platform.code)}
@@ -1073,12 +947,12 @@ export default function MusicAdminClient() {
 
               <div className="grid grid-cols-2 gap-3">
                 <label className="block text-sm">
-                  Qiymət (AZN){editingCrm ? " · CRM" : ""}
+                  Qiymət (AZN) · CRM
                   <input
                     type="number"
                     step="0.01"
-                    disabled={Boolean(editingCrm)}
-                    title={editingCrm ? CRM_PRICE_LOCK_NOTE : undefined}
+                    disabled
+                    title={CRM_PRICE_LOCK_NOTE}
                     className="mt-1 w-full rounded border border-admin-line bg-admin-card px-3 py-2 text-zinc-900 disabled:cursor-not-allowed disabled:opacity-60"
                     value={String(editForm.priceAzn || "")}
                     onChange={(e) => setEditForm({ ...editForm, priceAzn: e.target.value })}
@@ -1090,21 +964,19 @@ export default function MusicAdminClient() {
                     type="number"
                     step="0.01"
                     placeholder="məs: 12.00"
-                    disabled={Boolean(editingCrm)}
-                    title={editingCrm ? CRM_PRICE_LOCK_NOTE : undefined}
+                    disabled
+                    title={CRM_PRICE_LOCK_NOTE}
                     className="mt-1 w-full rounded border border-admin-line bg-admin-card px-3 py-2 text-zinc-900 disabled:cursor-not-allowed disabled:opacity-60"
                     value={String(editForm.originalPriceAzn ?? "")}
                     onChange={(e) => setEditForm({ ...editForm, originalPriceAzn: e.target.value })}
                   />
                 </label>
-                {editingCrm && (
-                  <p className="col-span-2 text-[11px] leading-relaxed text-zinc-500">
-                    {CRM_PRICE_LOCK_NOTE}.
-                    {editingCrm.activeAznCents != null
-                      ? ` Aktiv abunəçi uzadanda: ${(editingCrm.activeAznCents / 100).toFixed(2)} AZN.`
-                      : ""}
-                  </p>
-                )}
+                <p className="col-span-2 text-[11px] leading-relaxed text-zinc-500">
+                  {editingCrm ? `${CRM_PRICE_LOCK_NOTE}.` : CRM_PRICE_PENDING_NOTE}
+                  {editingCrm?.activeAznCents != null
+                    ? ` Aktiv abunəçi uzadanda: ${(editingCrm.activeAznCents / 100).toFixed(2)} AZN.`
+                    : ""}
+                </p>
               </div>
 
               <label className="flex items-center gap-2 rounded-lg border border-admin-line bg-admin-card p-3 text-sm">

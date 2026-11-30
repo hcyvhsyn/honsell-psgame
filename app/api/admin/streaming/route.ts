@@ -24,7 +24,7 @@ import {
   type StreamingAccessMode,
 } from "@/lib/streamingAccess";
 import { Prisma } from "@/lib/generated/prisma/client";
-import { isCrmPriced, keepCrmPrice } from "@/lib/crmSubscriptionPrice";
+import { keepCrmPrice, lockedAdminPrice, waitsCrmPrice, withCrmActivation } from "@/lib/crmSubscriptionPrice";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -386,8 +386,6 @@ export async function POST(req: Request) {
       const service = String(body.service ?? "").trim().toUpperCase();
       const durationMonths = Number(body.durationMonths);
       const seats = Number(body.seats ?? 1);
-      const priceAzn = Number(body.priceAzn);
-      const originalPriceAzn = parsePrice(body.originalPriceAzn);
 
       // Variant (tier) slug — yalnız config-i olan xidmətlər üçün (məs. Netflix).
       const variantSlug = String(body.variantSlug ?? "").trim();
@@ -416,33 +414,11 @@ export async function POST(req: Request) {
       const currentProduct =
         typeof id === "string" ? existingProducts.find((p) => p.id === id) : null;
 
-      // CRM qiymətli paket (metadata.crmPrice): qiymət və köhnə qiymət YALNIZ CRM-dən gəlir — gələn
-      // dəyərlər yox sayılır (yoxlanmır da, yoxsa ad/aktivlik saxlanmazdı), mövcudlar qalır.
-      const crmLocked = Boolean(currentProduct && isCrmPriced(currentProduct.metadata));
-      if (!crmLocked) {
-        if (!Number.isFinite(priceAzn) || priceAzn <= 0) {
-          return NextResponse.json({ error: "Qiymət düzgün deyil." }, { status: 400 });
-        }
-        if (originalPriceAzn != null) {
-          if (!Number.isFinite(originalPriceAzn) || originalPriceAzn <= 0) {
-            return NextResponse.json({ error: "Köhnə qiymət düzgün deyil." }, { status: 400 });
-          }
-          if (originalPriceAzn <= priceAzn) {
-            return NextResponse.json(
-              { error: "Köhnə qiymət hazırkı qiymətdən böyük olmalıdır." },
-              { status: 400 }
-            );
-          }
-        }
-      }
+      // Qiymət YALNIZ CRM-dəndir (lib/crmSubscriptionPrice.ts → isAdminPriceLocked): gələn qiymət / köhnə
+      // qiymət yox sayılır. Yeni paket qiymətsiz yaranır; aktiv istənibsə CRM qiyməti gələndə özü aktivləşir.
+      const priced = lockedAdminPrice(currentProduct, Boolean(isActive));
       const currentOpc = Number(metadataObject(currentProduct?.metadata).originalPriceAznCents);
-      const originalPriceAznCents = crmLocked
-        ? Number.isFinite(currentOpc) && currentOpc > 0
-          ? currentOpc
-          : null
-        : originalPriceAzn != null
-          ? Math.round(originalPriceAzn * 100)
-          : null;
+      const originalPriceAznCents = Number.isFinite(currentOpc) && currentOpc > 0 ? currentOpc : null;
       const previousService = currentProduct ? productService(currentProduct.metadata) : "";
       const serviceImageUrl =
         serviceImageFromProducts(existingProducts, service, typeof id === "string" ? id : undefined) ??
@@ -453,7 +429,7 @@ export async function POST(req: Request) {
       const imageUrl = currentProduct ? currentProduct.imageUrl ?? serviceImageUrl : serviceImageUrl;
 
       // Metadata sıfırdan qurulur — CRM qiymət kilidi (crmPrice) köhnədən köçürülür.
-      const metadata = keepCrmPrice(
+      const metadata = withCrmActivation(keepCrmPrice(
         buildProductMetadata({
           service,
           variantSlug,
@@ -465,7 +441,7 @@ export async function POST(req: Request) {
           byCode,
         }),
         currentProduct?.metadata,
-      );
+      ), priced.waitForCrm);
 
       const payload = {
         type: "STREAMING",
@@ -474,8 +450,8 @@ export async function POST(req: Request) {
           autoProductTitle({ service, variantSlug, durationMonths, seats, byCode }),
         description: typeof description === "string" ? description : null,
         imageUrl,
-        priceAznCents: crmLocked && currentProduct ? currentProduct.priceAznCents : Math.round(priceAzn * 100),
-        isActive: Boolean(isActive),
+        priceAznCents: priced.priceAznCents,
+        isActive: priced.isActive,
         metadata: metadata as Prisma.InputJsonValue,
         sortOrder: Number(sortOrder || 0),
       };
@@ -489,9 +465,12 @@ export async function POST(req: Request) {
     }
 
     /**
-     * Qiymət cədvəli: bir plan (+ Netflix hesab variantı) üçün müddət × nəfər xanaları bir dəfəyə
-     * yazılır. Boş xana → paket satışdan çıxır (isActive=false, SİLİNMİR — sifariş tarixçəsi qalır);
-     * qiymət yazılan xana → paket yenilənir / yenidən aktivləşir / yaranır.
+     * Satış cədvəli: bir plan (+ Netflix hesab variantı) üçün müddət × nəfər xanaları bir dəfəyə yazılır.
+     * Qiymət CRM-dəndir (isAdminPriceLocked) — xana yalnız "satışda / satışda deyil" qərarıdır:
+     *   - söndürülən xana → paket satışdan çıxır (isActive=false, SİLİNMİR — sifariş tarixçəsi qalır);
+     *   - açılan xana → qiyməti varsa aktivləşir; qiyməti yoxdursa (yeni xana / CRM hələ göndərməyib)
+     *     qiymətsiz və passiv qalır + `crmActivateOnPrice` → CRM ilk qiyməti göndərəndə özü satışa çıxır.
+     * Köhnə klient `priceAzn` göndərir — dolu dəyər "açıq" sayılır, rəqəmin özü yox sayılır.
      */
     if (action === "SAVE_PRICE_GRID") {
       const service = String(body.service ?? "").trim().toUpperCase();
@@ -510,30 +489,24 @@ export async function POST(req: Request) {
       }
       const singleSeat = isSingleSeatService(service, byCode);
 
-      type Cell = { durationMonths: number; seats: number; price: number | null };
+      type Cell = { durationMonths: number; seats: number; on: boolean };
       const cells: Cell[] = [];
       const seen = new Set<string>();
       for (const raw of cellsRaw) {
         const c = metadataObject(raw);
         const durationMonths = Number(c.durationMonths);
         const seats = Number(c.seats ?? 1);
-        const price = parsePrice(c.priceAzn);
+        const on = typeof c.on === "boolean" ? c.on : parsePrice(c.priceAzn) != null;
         if (!VALID_DURATIONS.has(durationMonths) || !VALID_SEATS.has(seats)) {
           return NextResponse.json({ error: "Müddət və ya nəfər sayı düzgün deyil." }, { status: 400 });
         }
         if (singleSeat && seats !== 1) {
           return NextResponse.json({ error: "Şəxsi hesab planı yalnız 1 nəfərlikdir." }, { status: 400 });
         }
-        if (price != null && (!Number.isFinite(price) || price <= 0 || price > 100000)) {
-          return NextResponse.json(
-            { error: `${durationMonths} ay${seats > 1 ? ` · ${seats} nəfər` : ""}: qiymət düzgün deyil.` },
-            { status: 400 },
-          );
-        }
         const key = `${durationMonths}:${seats}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        cells.push({ durationMonths, seats, price });
+        cells.push({ durationMonths, seats, on });
       }
 
       const existing = await prisma.serviceProduct.findMany({
@@ -552,51 +525,54 @@ export async function POST(req: Request) {
       let created = 0;
       let updated = 0;
       let disabled = 0;
-      // CRM qiymətli paketin xanasına yazılan qiymət yox sayılır (aktivləşdirmə / boşaltma işləyir).
-      let crmLocked = 0;
+      // Açılıb, amma CRM qiyməti hələ yoxdur — CRM qiyməti gələndə satışa çıxacaq.
+      let waitingCrm = 0;
       for (const cell of cells) {
         const matches = own.filter((p) => {
           const m = productMeta(p.metadata);
           return m.durationMonths === cell.durationMonths && m.seats === cell.seats;
         });
-        if (cell.price == null) {
-          for (const p of matches.filter((x) => x.isActive)) {
-            ops.push(prisma.serviceProduct.update({ where: { id: p.id }, data: { isActive: false } }));
+        if (!cell.on) {
+          for (const p of matches.filter((x) => x.isActive || waitsCrmPrice(x.metadata))) {
+            const raw = withCrmActivation(metadataObject(p.metadata), false);
+            ops.push(
+              prisma.serviceProduct.update({
+                where: { id: p.id },
+                data: { isActive: false, metadata: raw as Prisma.InputJsonValue },
+              }),
+            );
             disabled += 1;
           }
           continue;
         }
-        const target = matches[0];
+        const target = matches.find((p) => p.priceAznCents > 0) ?? matches[0];
         if (target) {
-          // CRM qiymətli paket: qiymət CRM-dəndir, xana yalnız satışa qaytarır (isActive=true).
-          const locked = isCrmPriced(target.metadata);
-          const cents = locked ? target.priceAznCents : Math.round(cell.price * 100);
-          if (locked && Math.round(cell.price * 100) !== target.priceAznCents) crmLocked += 1;
+          const priced = lockedAdminPrice(target, true);
           // `applyDerived` metadata-nı yayır — `crmPrice` qalır.
-          const raw = applyDerived(metadataObject(target.metadata), derived);
-          // Köhnə (üstündən xətlənmiş) qiymət yeni qiymətdən böyük deyilsə endirim mənasızdır.
-          const opc = Number(raw.originalPriceAznCents);
-          if (!locked && Number.isFinite(opc) && opc <= cents) delete raw.originalPriceAznCents;
-          if (target.priceAznCents === cents && target.isActive) continue;
+          const raw = withCrmActivation(applyDerived(metadataObject(target.metadata), derived), priced.waitForCrm);
+          if (priced.waitForCrm) waitingCrm += 1;
+          if (target.isActive === priced.isActive && waitsCrmPrice(target.metadata) === priced.waitForCrm) continue;
           ops.push(
             prisma.serviceProduct.update({
               where: { id: target.id },
-              data: { priceAznCents: cents, isActive: true, metadata: raw as Prisma.InputJsonValue },
+              data: { isActive: priced.isActive, metadata: raw as Prisma.InputJsonValue },
             }),
           );
-          updated += 1;
+          if (!priced.waitForCrm) updated += 1;
           continue;
         }
-        const cents = Math.round(cell.price * 100);
-        const metadata = buildProductMetadata({
-          service,
-          variantSlug,
-          durationMonths: cell.durationMonths,
-          seats: cell.seats,
-          originalPriceAznCents: null,
-          existing,
-          byCode,
-        });
+        const metadata = withCrmActivation(
+          buildProductMetadata({
+            service,
+            variantSlug,
+            durationMonths: cell.durationMonths,
+            seats: cell.seats,
+            originalPriceAznCents: null,
+            existing,
+            byCode,
+          }),
+          true,
+        );
         ops.push(
           prisma.serviceProduct.create({
             data: {
@@ -604,8 +580,9 @@ export async function POST(req: Request) {
               title: autoProductTitle({ service, variantSlug, durationMonths: cell.durationMonths, seats: cell.seats, byCode }),
               description: null,
               imageUrl: defaultImage,
-              priceAznCents: cents,
-              isActive: true,
+              // Qiymət CRM-dən gələnə qədər 0 və passiv — `crmActivateOnPrice` ilə CRM qiyməti gələndə satışa çıxır.
+              priceAznCents: 0,
+              isActive: false,
               // Müddət sırası: vitrin `sortOrder` → qiymət sırası ilə düzür.
               sortOrder: cell.durationMonths + (cell.seats - 1) * 100,
               metadata: metadata as Prisma.InputJsonValue,
@@ -613,11 +590,12 @@ export async function POST(req: Request) {
           }),
         );
         created += 1;
+        waitingCrm += 1;
       }
 
       if (ops.length) await prisma.$transaction(ops);
       await revalidateStreaming(service);
-      return NextResponse.json({ ok: true, created, updated, disabled, crmLocked });
+      return NextResponse.json({ ok: true, created, updated, disabled, waitingCrm });
     }
 
     if (action === "SET_PRODUCT_IMAGE") {

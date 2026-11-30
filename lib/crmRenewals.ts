@@ -12,6 +12,7 @@ import { refundCrmRenewalToWallet } from "@/lib/crmRenewalRefund";
  *   POST {CRM}/api/partner/renewal-intent                  → "Bitişdə nə edək?" seçimi (SLOT / FAMILY)
  *   POST {CRM}/api/partner/store-auto-renew                → balansdan avtomatik uzatma açıq/bağlı (CRM bitiş sualını atlayır)
  *   GET  {CRM}/api/partner/netflix-codes?phone=            → Netflix otağına son 15 dəq. gələn kodlar (NetflixCodesBox)
+ *   GET  {CRM}/api/partner/streaming-stock                 → streaming planlarının stoku = CRM boş slotları
  *
  * Env: CRM_API_URL, CRM_PARTNER_API_KEY (Netflix/Spotify ilə eyni). Qiymət YALNIZ CRM-dən gəlir — klientin
  * göndərdiyi məbləğə heç vaxt güvənilmir.
@@ -123,6 +124,13 @@ export type CrmNetflixCode = {
 export function fetchCrmNetflixCodes(phoneE164: string) {
   return crmFetch<{ refs: string[]; codes: CrmNetflixCode[] }>(
     `/api/partner/netflix-codes?phone=${encodeURIComponent(phoneE164)}`,
+  );
+}
+
+/** Streaming stoku — CRM-dəki boş slotlar plan üzrə (lib/crmStreamingStock.ts); cavabda olmayan plan limitsizdir. */
+export function fetchCrmStreamingStock() {
+  return crmFetch<{ plans: Record<string, { group: string; free: number }>; groups: Record<string, number>; at: string }>(
+    "/api/partner/streaming-stock",
   );
 }
 

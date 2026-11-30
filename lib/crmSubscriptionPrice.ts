@@ -8,8 +8,12 @@
  *   - `activeAznCents` — aktiv abunəçi profildən uzadanda ödədiyi qiymət. Saytda YALNIZ ipucudur
  *                        (alış səhifəsində "Aktiv abunəçilər uzadanda: X ₼").
  *
- * `crmPrice` olan paketin qiyməti store admin-də KİLİDLİDİR (read-only, server də gələn qiyməti yox
- * sayır). `isActive` isə store admin-in qərarı olaraq qalır — CRM ona toxunmur.
+ * **Qiymət store admin-də HEÇ VAXT yazılmır** (2026-11-30, sahibin qərarı — "qiymətləri CRM-dən təyin edək"):
+ * bütün CRM-ə aid paketlər (`isCrmPriceablePackage` — STREAMING + music PLATFORM) kilidlidir, CRM qiyməti
+ * hələ gəlməyibsə də (`isAdminPriceLocked`). Əvvəl kilid yalnız `crmPrice` olan paketdə idi və bağlanmamış
+ * planlar (HBO Max, Prime…) saytda əl ilə qiymətlənirdi. `isActive` store admin-in qərarı olaraq qalır.
+ * Qiyməti olmayan paket satışa çıxa bilməz: admin onu "aç"anda `crmActivateOnPrice` qoyulur və CRM ilk
+ * qiyməti göndərəndə paket özü satışa çıxır (`/api/partner/subscription-prices`).
  *
  * ⚠️ Paket metadata-sını yenidən quran HƏR admin yolu `crmPrice`-ı saxlamalıdır (`keepCrmPrice`) —
  * yoxsa kilid səssizcə itir və növbəti CRM sinxronuna qədər admin qiyməti satılır.
@@ -82,6 +86,42 @@ export function isCrmPriceablePackage(type: string, metadata: unknown): boolean 
   const category = String(m.category ?? "").trim().toUpperCase();
   if (category === "WORK" || category === "AI") return false;
   return category === "MUSIC" || String(m.musicBrand ?? "").trim() !== "";
+}
+
+/** Admin "satışa çıxar" dedi, amma CRM qiyməti hələ yoxdur — CRM ilk qiyməti yazanda paket aktivləşir. */
+export const CRM_ACTIVATE_ON_PRICE_KEY = "crmActivateOnPrice";
+
+/** Admin-də qiyməti hələ gəlməmiş xananın izahı. */
+export const CRM_PRICE_PENDING_NOTE = "CRM qiyməti gözlənilir — CRM /pricing → Sayt qiymətləri-ndə planı bağla";
+
+/** Qiyməti store admin-də yazılmır — CRM-ə aid hər paket (CRM qiyməti gəlib-gəlməməsindən asılı olmayaraq). */
+export function isAdminPriceLocked(type: string, metadata: unknown): boolean {
+  return isCrmPriceablePackage(type, metadata);
+}
+
+export function waitsCrmPrice(metadata: unknown): boolean {
+  return metaObject(metadata)?.[CRM_ACTIVATE_ON_PRICE_KEY] === true;
+}
+
+/**
+ * Admin yazma yolunda kilidli paketin qiyməti və aktivliyi: qiymət həmişə mövcud olandır (yeni paket — 0);
+ * qiyməti olmayan paket aktiv ola bilməz — admin aktiv istəyibsə `waitForCrm` (CRM qiyməti gələndə aktivləşir).
+ */
+export function lockedAdminPrice(
+  existing: { priceAznCents: number } | null | undefined,
+  wantActive: boolean,
+): { priceAznCents: number; isActive: boolean; waitForCrm: boolean } {
+  const cents = existing && existing.priceAznCents > 0 ? existing.priceAznCents : 0;
+  if (cents > 0) return { priceAznCents: cents, isActive: wantActive, waitForCrm: false };
+  return { priceAznCents: 0, isActive: false, waitForCrm: wantActive };
+}
+
+/** `crmActivateOnPrice` bayrağını qoyur / silir (metadata-nın surəti). */
+export function withCrmActivation<T extends Record<string, unknown>>(metadata: T, waitForCrm: boolean): T {
+  const next: Record<string, unknown> = { ...metadata };
+  if (waitForCrm) next[CRM_ACTIVATE_ON_PRICE_KEY] = true;
+  else delete next[CRM_ACTIVATE_ON_PRICE_KEY];
+  return next as T;
 }
 
 /**

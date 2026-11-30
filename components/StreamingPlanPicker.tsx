@@ -34,6 +34,8 @@ import {
 } from "@/lib/streamingCart";
 import { getServiceVariantConfig } from "@/lib/streamingVariants";
 import ReferralBadge from "./ReferralBadge";
+import { useStreamingAvailability } from "./useStreamingAvailability";
+import { availableFor, canSellSeats, type StreamingAvailability } from "@/lib/streamingStockShared";
 
 const DEVICE_META: Record<string, { label: string; Icon: LucideIcon; rank: number }> = {
   tv: { label: "Televizor", Icon: TvIcon, rank: 1 },
@@ -174,9 +176,13 @@ function readMeta(p: PlanProduct): Meta {
   };
 }
 
-function inStock() {
-  // Stok sistemi ləğv edildi — sifariş PENDING yaranır, admin təsdiq edir.
-  return true;
+/**
+ * Stok = CRM boş slotları − gözləyən sifarişlər (lib/streamingStockShared.ts, 2026-11-30). Yalnız CRM-də slot
+ * provayderinə bağlı planlar (HBO Max, Prime Video…) limitlidir; Netflix və qalanlar limitsizdir. Stok hələ
+ * yüklənməyibsə satışdadır sayılır — son söz checkout-dadır.
+ */
+function inStock(availability: StreamingAvailability | null, meta: Pick<Meta, "service" | "seats">) {
+  return canSellSeats(availableFor(availability, meta.service), meta.seats);
 }
 
 /** E-poçt placeholder-i üçün: "HBO Max" → "hbo-max". */
@@ -327,6 +333,7 @@ export default function StreamingPlanPicker({
   /** Ana səhifə vitrinindən (`?mehsul=`) gələn paket — hazırda yalnız Netflix hesab planlarında seçili açılır. */
   initialProductId?: string;
 }) {
+  const availability = useStreamingAvailability(productType === "STREAMING");
   const enriched = useMemo(
     () => products.map((p) => ({ p, m: readMeta(p) })).filter((x) => x.m.durationMonths > 0),
     [products],
@@ -588,7 +595,7 @@ export default function StreamingPlanPicker({
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
               {durationOptions.map((x) => {
                 const isBest = x.p.id === cheapestPerMonthId && durationOptions.length > 1;
-                const stock = inStock();
+                const stock = inStock(availability, x.m);
                 const discountPct = discountPercent(x.m.originalPriceAznCents, x.p.priceAznCents);
                 const perMonth = x.p.priceAznCents / 100 / x.m.durationMonths;
 
@@ -1355,7 +1362,8 @@ function PlanAddButton({
   accountLabel?: string;
 }) {
   const cart = useCart();
-  const stock = inStock();
+  const availability = useStreamingAvailability(productType === "STREAMING");
+  const stock = inStock(availability, meta);
   const qty = cart.hydrated ? cart.items.find((i) => i.id === product.id)?.qty ?? 0 : 0;
   const inCart = qty > 0;
   const finalAzn = product.priceAznCents / 100;

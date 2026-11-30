@@ -2,7 +2,13 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requirePartnerKey } from "@/lib/partnerAuth";
 import { revalidateSubscriptionPrices } from "@/lib/revalidate";
-import { CRM_PRICE_META_KEY, isCrmPriceablePackage, readCrmPrice } from "@/lib/crmSubscriptionPrice";
+import {
+  CRM_ACTIVATE_ON_PRICE_KEY,
+  CRM_PRICE_META_KEY,
+  isCrmPriceablePackage,
+  readCrmPrice,
+  waitsCrmPrice,
+} from "@/lib/crmSubscriptionPrice";
 import { parseSubscriptionPricesBody } from "@/lib/crmSubscriptionPackages";
 import { Prisma } from "@/lib/generated/prisma/client";
 
@@ -17,8 +23,10 @@ export const dynamic = "force-dynamic";
  *
  * - `items`: `priceAznCents = newAznCents` (saytın qiyməti) + `metadata.crmPrice = { key, newAznCents,
  *   activeAznCents, syncedAt }`; qalan metadata açarlarına TOXUNULMUR. `isActive` dəyişmir — satışa
- *   çıxarmaq store admin-in qərarıdır. `crmPrice` olan paketin qiyməti admin-də kilidlidir.
- * - `release`: `metadata.crmPrice` silinir (qiymət olduğu kimi qalır) → paket yenidən admin-dən redaktə olunur.
+ *   çıxarmaq store admin-in qərarıdır; YALNIZ admin xananı açıb CRM qiymətini gözləyirdisə
+ *   (`crmActivateOnPrice`) paket ilk qiymətlə satışa çıxır və bayraq silinir.
+ * - `release`: `metadata.crmPrice` silinir (qiymət olduğu kimi qalır). Admin onsuz da qiyməti yaza bilmir
+ *   (2026-11-30-dan bütün CRM paketləri kilidlidir — `isAdminPriceLocked`), yəni qiymət donur.
  * - Yalnız `STREAMING` + music `PLATFORM` (`isCrmPriceablePackage`); qalanı `skipped`.
  * - Hamısı bir tranzaksiyada. Material dəyişiklik varsa (qiymət / CRM qiyməti / release) qiyməti
  *   göstərən bütün keşlər təmizlənir (`revalidateSubscriptionPrices`) — eyni dəyərlə təkrar sinxron keşi pozmur.
@@ -50,7 +58,7 @@ export async function POST(req: Request) {
         const rows = ids.length
           ? await db.serviceProduct.findMany({
               where: { id: { in: ids } },
-              select: { id: true, type: true, priceAznCents: true, metadata: true },
+              select: { id: true, type: true, priceAznCents: true, metadata: true, isActive: true },
             })
           : [];
         const byId = new Map(rows.map((r) => [r.id, r]));
@@ -72,7 +80,10 @@ export async function POST(req: Request) {
           }
           const prev = readCrmPrice(row.metadata);
           const priceChanged = row.priceAznCents !== item.newAznCents;
+          // Admin xananı açıb, CRM qiyməti gözlənilirdi — ilk qiymətlə paket satışa çıxır.
+          const activate = waitsCrmPrice(row.metadata);
           const rowDirty =
+            activate ||
             priceChanged ||
             !prev ||
             prev.key !== item.key ||
@@ -90,11 +101,14 @@ export async function POST(req: Request) {
             activeAznCents: item.activeAznCents,
             syncedAt,
           };
+          const { [CRM_ACTIVATE_ON_PRICE_KEY]: _flag, ...meta } = metaObject(row.metadata);
+          void _flag;
           await db.serviceProduct.update({
             where: { id: item.id },
             data: {
               priceAznCents: item.newAznCents,
-              metadata: { ...metaObject(row.metadata), [CRM_PRICE_META_KEY]: crmPrice } as Prisma.InputJsonValue,
+              ...(activate ? { isActive: true } : {}),
+              metadata: { ...meta, [CRM_PRICE_META_KEY]: crmPrice } as Prisma.InputJsonValue,
             },
           });
           updated += 1;

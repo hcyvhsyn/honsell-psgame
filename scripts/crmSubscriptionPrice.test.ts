@@ -10,8 +10,12 @@ import {
   crmRenewalHintCents,
   isCrmPriceablePackage,
   isCrmPriced,
+  isAdminPriceLocked,
   keepCrmPrice,
+  lockedAdminPrice,
   readCrmPrice,
+  waitsCrmPrice,
+  withCrmActivation,
 } from "@/lib/crmSubscriptionPrice";
 import {
   buildStorePackage,
@@ -227,5 +231,16 @@ assert.ok(
   }).ok,
   "düz 500 olar",
 );
+
+// ── Qiymət yalnız CRM-dən (2026-11-30): admin qiymət yaza bilmir, qiymətsiz paket aktiv ola bilmir ──
+assert.equal(isAdminPriceLocked("STREAMING", {}), true, "bütün streaming paketləri kilidlidir");
+assert.equal(isAdminPriceLocked("PLATFORM", { category: "MUSIC" }), true, "music kilidlidir");
+assert.equal(isAdminPriceLocked("PLATFORM", { category: "WORK" }), false, "WORK (LinkedIn) admin-də qalır");
+assert.deepEqual(lockedAdminPrice({ priceAznCents: 1200 }, true), { priceAznCents: 1200, isActive: true, waitForCrm: false });
+assert.deepEqual(lockedAdminPrice({ priceAznCents: 1200 }, false), { priceAznCents: 1200, isActive: false, waitForCrm: false });
+assert.deepEqual(lockedAdminPrice(null, true), { priceAznCents: 0, isActive: false, waitForCrm: true }, "yeni paket CRM-i gözləyir");
+assert.deepEqual(lockedAdminPrice({ priceAznCents: 0 }, false), { priceAznCents: 0, isActive: false, waitForCrm: false });
+assert.equal(waitsCrmPrice(withCrmActivation({ a: 1 }, true)), true);
+assert.equal(waitsCrmPrice(withCrmActivation({ a: 1, crmActivateOnPrice: true }, false)), false);
 
 console.log("crmSubscriptionPrice: OK");

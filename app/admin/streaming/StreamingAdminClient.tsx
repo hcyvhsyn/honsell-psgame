@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
-  ChevronDown,
   ExternalLink,
   KeyRound,
   Loader2,
@@ -18,6 +17,8 @@ import { useDialog } from "@/lib/dialogs";
 import { ACCESS_MODE_META, type StreamingAccessMode } from "@/lib/streamingAccess";
 import PriceGrid from "./PriceGrid";
 import StockPanel from "./StockPanel";
+import { useStreamingAvailability } from "@/components/useStreamingAvailability";
+import { availableFor } from "@/lib/streamingStockShared";
 import { DEVICES, PackageModal, ServiceModal, TierModal, uploadStreamingImage } from "./StreamingAdminModals";
 import { Switch, btn, postStreaming } from "./adminUi";
 import {
@@ -372,7 +373,7 @@ function ServiceWorkspace({
         {!service.locked && (
           <ol className="mt-4 grid gap-2 border-t border-admin-line pt-3 text-xs sm:grid-cols-3">
             <Step done={hasTiers} n={1} text={hasTiers ? `${tiers.length} plan` : "Plan əlavə et"} />
-            <Step done={pricedTiers > 0} n={2} text={pricedTiers > 0 ? `${service.activeCount} paket satışda` : "Qiymət yaz"} />
+            <Step done={pricedTiers > 0} n={2} text={pricedTiers > 0 ? `${service.activeCount} paket satışda` : "Satışa çıxar (qiymət CRM-dən)"} />
             <Step done={service.sellable} n={3} text={service.sellable ? "Saytda açıqdır" : "Satışa aç"} />
           </ol>
         )}
@@ -542,15 +543,16 @@ function TierCard({
   onOpenPackage: (p: AdminProduct) => void;
 }) {
   const dialog = useDialog();
-  const [stockOpen, setStockOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const free = tier.stock.filter((s) => !s.isUsed).length;
+  // Stok = CRM boş slotları − gözləyən sifarişlər (lib/streamingStockShared.ts); köhnə əl stoku (StockPanel) işlənmir.
+  const availability = useStreamingAvailability(tier.mode === "SHARED");
+  const crmStock = availableFor(availability, tier.code);
   const hidden = !tier.platform.isActive;
 
   async function remove() {
     const ok = await dialog.confirm({
       title: `«${tier.name}» planı silinsin?`,
-      message: <p>Paketi və ya stoku olan plan silinmir — əvvəlcə xanaları boşalt və ya planı gizlət.</p>,
+      message: <p>Paketi və ya stoku olan plan silinmir — əvvəlcə xanaları söndür və ya planı gizlət.</p>,
       confirmLabel: "Sil",
       tone: "danger",
     });
@@ -615,25 +617,21 @@ function TierCard({
       </div>
 
       {tier.mode === "SHARED" && (
-        <div className="mt-3 rounded-lg border border-admin-line">
-          <button
-            type="button"
-            onClick={() => setStockOpen((v) => !v)}
-            aria-expanded={stockOpen}
-            className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs font-semibold text-zinc-700"
-          >
-            <span>
-              Stok — hesablar{" "}
-              <span className={free > 0 ? "text-emerald-700" : "text-amber-700"}>({free} boşda)</span>
+        <p className="mt-3 rounded-lg border border-admin-line px-3 py-2 text-xs text-zinc-700">
+          <span className="font-semibold">Stok — CRM boş slotları: </span>
+          {availability == null ? (
+            <span className="text-zinc-500">yüklənir…</span>
+          ) : crmStock == null ? (
+            <span className="text-zinc-500">
+              limitsiz (Netflix və ya CRM /pricing → Sayt qiymətləri-ndə slot provayderinə bağlanmayıb)
             </span>
-            <ChevronDown className={`h-4 w-4 transition ${stockOpen ? "rotate-180" : ""}`} />
-          </button>
-          {stockOpen && (
-            <div className="border-t border-admin-line p-3">
-              <StockPanel platformCode={tier.code} entries={tier.stock} onChanged={reload} />
-            </div>
+          ) : (
+            <span className={crmStock > 0 ? "font-semibold text-emerald-700" : "font-semibold text-rose-700"}>
+              {crmStock > 0 ? `${crmStock} yer` : "stokda yoxdur — saytda satılmır"}
+            </span>
           )}
-        </div>
+          <span className="text-zinc-500"> · gözləyən sayt sifarişləri çıxılıb, ~1 dəq. gecikmə ola bilər</span>
+        </p>
       )}
     </div>
   );

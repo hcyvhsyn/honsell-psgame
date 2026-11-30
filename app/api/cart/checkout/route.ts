@@ -81,6 +81,8 @@ import {
 } from "@/lib/attribution";
 import type { PromoCode } from "@/lib/generated/prisma/client";
 import { serviceProductTitle } from "@/lib/serviceProductTitle";
+import { loadStreamingAvailability } from "@/lib/crmStreamingStock";
+import { stockShortages } from "@/lib/streamingStockShared";
 
 export const runtime = "nodejs";
 
@@ -856,6 +858,40 @@ export async function POST(req: Request) {
       { error: minOrderMessage(minOrderCents), code: "MIN_ORDER" },
       { status: 400 },
     );
+  }
+
+  // Streaming stoku (2026-11-30): CRM-də slot provayderinə bağlı planlar (HBO Max, Prime Video…) boş slot qədər
+  // satılır — CRM boş slotları − gözləyən sifarişlər, eyni provayderin planları birlikdə (lib/streamingStockShared.ts).
+  // Netflix və bağlanmamış planlar limitsizdir. CRM əlçatmazdırsa bloklanmır (sifariş onsuz da admin təsdiqindədir).
+  const streamingNeeds: Record<string, number> = {};
+  const streamingTitles: Record<string, string> = {};
+  for (const l of lines) {
+    if (l.kind !== "STREAMING") continue;
+    const meta = (l.service.metadata as Record<string, unknown> | null) ?? {};
+    const planKey = String(meta.service ?? "").trim().toUpperCase();
+    if (!planKey) continue;
+    const seats = Math.max(1, Math.floor(Number(meta.seats) || 1));
+    streamingNeeds[planKey] = (streamingNeeds[planKey] ?? 0) + seats * l.qty;
+    streamingTitles[planKey] ??= serviceProductTitle(l.service) || l.service.title;
+  }
+  if (Object.keys(streamingNeeds).length > 0) {
+    const { crm, availability } = await loadStreamingAvailability({ fresh: true });
+    const short = stockShortages(crm, availability, streamingNeeds);
+    if (short.length > 0) {
+      const s0 = short[0];
+      const title = streamingTitles[s0.planKey] ?? s0.planKey;
+      return NextResponse.json(
+        {
+          error:
+            s0.available > 0
+              ? `«${title}» üçün hazırda ${s0.available} yer qalıb — səbətdə ${s0.need} nəfərlik var.`
+              : `«${title}» hazırda stokda yoxdur. Səbətdən çıxar və ya bizə yaz — yer açılan kimi xəbər verək.`,
+          code: "OUT_OF_STOCK",
+          planKey: s0.planKey,
+        },
+        { status: 409 },
+      );
+    }
   }
 
   // ─── Kupon: server-də YENİDƏN validasiya (client preview-a etibar etmirik) ──

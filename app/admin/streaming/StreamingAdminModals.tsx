@@ -14,7 +14,7 @@ import {
   streamingSlug,
   type StreamingAccessMode,
 } from "@/lib/streamingAccess";
-import { CRM_PRICE_LOCK_NOTE, readCrmPrice } from "@/lib/crmSubscriptionPrice";
+import { CRM_PRICE_LOCK_NOTE, CRM_PRICE_PENDING_NOTE, readCrmPrice } from "@/lib/crmSubscriptionPrice";
 import { ErrorNote, Field, Modal, btn, inputCls, postStreaming } from "./adminUi";
 import {
   formatAzn,
@@ -359,7 +359,7 @@ export function PackageModal({
 }) {
   const dialog = useDialog();
   const m = readProductMeta(product);
-  // CRM qiymətli paket: qiymət sahələri read-only (server də gələn qiyməti yox sayır).
+  // Qiymət YALNIZ CRM-dəndir (isAdminPriceLocked) — qiymət sahələri həmişə read-only, server də yox sayır.
   const crm = readCrmPrice(product.metadata);
   const [title, setTitle] = useState(product.title);
   const [description, setDescription] = useState(product.description ?? "");
@@ -419,7 +419,7 @@ export function PackageModal({
       title: "Paketi sil?",
       message: (
         <p>
-          «{product.title}» birdəfəlik silinsin? Satışdan çıxarmaq üçün silmək lazım deyil — cədvəldə xananı boşaltmaq
+          «{product.title}» birdəfəlik silinsin? Satışdan çıxarmaq üçün silmək lazım deyil — cədvəldə xananı söndürmək
           kifayətdir.
         </p>
       ),
@@ -461,31 +461,33 @@ export function PackageModal({
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field
-            label={crm ? "Qiymət (AZN) · CRM" : "Qiymət (AZN)"}
+            label="Qiymət (AZN) · CRM"
             hint={
               crm
                 ? `${CRM_PRICE_LOCK_NOTE}.${
                     crm.activeAznCents != null ? ` Aktiv abunəçi uzadanda: ${formatAzn(crm.activeAznCents)} AZN.` : ""
                   }`
-                : undefined
+                : product.priceAznCents > 0
+                  ? "Köhnə sayt qiyməti — CRM /pricing → Sayt qiymətləri-ndə planı bağla."
+                  : CRM_PRICE_PENDING_NOTE
             }
           >
             <input
               inputMode="decimal"
               value={price}
-              disabled={Boolean(crm)}
-              title={crm ? CRM_PRICE_LOCK_NOTE : undefined}
+              disabled
+              title={CRM_PRICE_LOCK_NOTE}
               onChange={(e) => setPrice(e.target.value)}
               className={inputCls}
             />
           </Field>
-          <Field label="Köhnə qiymət" hint={crm ? undefined : "Boş = endirim göstərilmir."}>
+          <Field label="Köhnə qiymət">
             <input
               inputMode="decimal"
               value={originalPrice}
               placeholder="məs: 15.00"
-              disabled={Boolean(crm)}
-              title={crm ? CRM_PRICE_LOCK_NOTE : undefined}
+              disabled
+              title={CRM_PRICE_LOCK_NOTE}
               onChange={(e) => setOriginalPrice(e.target.value)}
               className={inputCls}
             />

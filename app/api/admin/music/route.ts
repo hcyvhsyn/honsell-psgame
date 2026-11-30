@@ -5,7 +5,7 @@ import { requireAdmin } from "@/lib/auth";
 import { DEFAULT_STREAMING_PLATFORMS } from "@/lib/streamingPlatforms";
 import { isValidSpotifyPlanTier } from "@/lib/platformSubscriptions";
 import { Prisma } from "@/lib/generated/prisma/client";
-import { isCrmPriced, keepCrmPrice } from "@/lib/crmSubscriptionPrice";
+import { keepCrmPrice, lockedAdminPrice, withCrmActivation } from "@/lib/crmSubscriptionPrice";
 import { revalidateHome } from "@/lib/revalidate";
 
 export const runtime = "nodejs";
@@ -170,38 +170,11 @@ export async function POST(req: Request) {
               select: { imageUrl: true, metadata: true, priceAznCents: true },
             })
           : null;
-      // CRM qiymətli paket (metadata.crmPrice): qiymət və köhnə qiymət YALNIZ CRM-dən gəlir — gələn
-      // dəyərlər yox sayılır (yoxlanmır da, yoxsa ad/aktivlik saxlanmazdı), mövcudlar qalır.
-      const crmLocked = Boolean(current && isCrmPriced(current.metadata));
-
-      const priceAzn = Number(body.priceAzn);
-      const originalPriceAznRaw = body.originalPriceAzn;
-      const originalPriceAzn =
-        originalPriceAznRaw === "" || originalPriceAznRaw == null ? null : Number(originalPriceAznRaw);
-      if (!crmLocked) {
-        if (!Number.isFinite(priceAzn) || priceAzn <= 0) {
-          return NextResponse.json({ error: "Qiymət düzgün deyil." }, { status: 400 });
-        }
-        if (originalPriceAzn != null) {
-          if (!Number.isFinite(originalPriceAzn) || originalPriceAzn <= 0) {
-            return NextResponse.json({ error: "Köhnə qiymət düzgün deyil." }, { status: 400 });
-          }
-          if (originalPriceAzn <= priceAzn) {
-            return NextResponse.json(
-              { error: "Köhnə qiymət hazırkı qiymətdən böyük olmalıdır." },
-              { status: 400 },
-            );
-          }
-        }
-      }
+      // Music paketinin qiyməti YALNIZ CRM-dəndir (isAdminPriceLocked): gələn qiymət / köhnə qiymət yox sayılır.
+      // Yeni paket qiymətsiz yaranır; aktiv istənibsə CRM qiyməti gələndə özü aktivləşir.
+      const priced = lockedAdminPrice(current, Boolean(isActive));
       const currentOpc = Number(metadataObject(current?.metadata).originalPriceAznCents);
-      const originalPriceAznCents = crmLocked
-        ? Number.isFinite(currentOpc) && currentOpc > 0
-          ? currentOpc
-          : null
-        : originalPriceAzn != null
-          ? Math.round(originalPriceAzn * 100)
-          : null;
+      const originalPriceAznCents = Number.isFinite(currentOpc) && currentOpc > 0 ? currentOpc : null;
 
       const durationRaw = body.durationMonths;
       const durationMonths =
@@ -228,7 +201,7 @@ export async function POST(req: Request) {
         `${platform?.label ?? brand}${durationMonths ? ` ${durationMonths} ay` : ""}`;
 
       // ⚠️ Metadata sıfırdan qurulur — CRM qiymət kilidi (crmPrice) köhnədən köçürülməlidir.
-      const metadata: Record<string, unknown> = keepCrmPrice(
+      const metadata: Record<string, unknown> = withCrmActivation(keepCrmPrice(
         {
           category: "MUSIC",
           musicBrand: brand,
@@ -239,15 +212,15 @@ export async function POST(req: Request) {
           ...(accountSlots != null ? { accountSlots } : {}),
         },
         current?.metadata,
-      );
+      ), priced.waitForCrm);
 
       const payload = {
         type: "PLATFORM",
         title: autoTitle,
         description: typeof description === "string" ? description : null,
         imageUrl: current?.imageUrl ?? null,
-        priceAznCents: crmLocked && current ? current.priceAznCents : Math.round(priceAzn * 100),
-        isActive: Boolean(isActive),
+        priceAznCents: priced.priceAznCents,
+        isActive: priced.isActive,
         metadata: metadata as Prisma.InputJsonValue,
         sortOrder: Number(sortOrder || 0),
       };
