@@ -25,10 +25,16 @@ export async function GET(req: Request) {
     where: { id: { in: rows.map((r) => r.paymentTransactionId) } },
     select: { id: true, metadata: true },
   });
-  const feeByPayment = new Map(
-    payments.map((p) => [p.id, parseCrmRenewalMetadata(p.metadata)?.renewal.serviceFeeCents ?? 0]),
-  );
+  const metaByPayment = new Map(payments.map((p) => [p.id, parseCrmRenewalMetadata(p.metadata)]));
   return NextResponse.json({
-    rows: rows.map((r) => ({ ...r, serviceFeeCents: feeByPayment.get(r.paymentTransactionId) ?? 0 })),
+    rows: rows.map((r) => {
+      const meta = metaByPayment.get(r.paymentTransactionId);
+      return {
+        ...r,
+        serviceFeeCents: meta?.renewal.serviceFeeCents ?? 0,
+        // Yadda saxlanmış kartdan avtomatik tutulub (lib/abunelik/cardCharge.ts) — geri qaytarma şərtləri fərqlidir
+        autoCard: meta?.gateway === "epoint-card",
+      };
+    }),
   });
 }

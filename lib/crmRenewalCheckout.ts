@@ -17,8 +17,12 @@ import { sendAdminOrderNotification } from "@/lib/resend";
 export const CRM_RENEWAL_FLOW = "crm-renewal";
 
 export type CrmRenewalPaymentMetadata = {
-  /** wallet — balansdan avtomatik uzatma (lib/abunelik/autoRenew.ts): Transaction type CRM_RENEWAL, Epoint-ə getmir. */
-  gateway: "epoint" | "wallet";
+  /**
+   * wallet — balansdan avtomatik uzatma (lib/abunelik/autoRenew.ts): Transaction type CRM_RENEWAL, Epoint-ə getmir.
+   * epoint-card — yadda saxlanmış kartdan avtomatik uzatma (lib/abunelik/cardCharge.ts): kart ödənişi kimi
+   * CHECKOUT_PAYMENT, eyni finalize, CRM-ə paymentSource EPOINT.
+   */
+  gateway: "epoint" | "wallet" | "epoint-card";
   flow: typeof CRM_RENEWAL_FLOW;
   orderCode: string;
   createdAt: string;

@@ -181,6 +181,7 @@ model User {
   // /abunelik — CRM abunəliklərinin saytdan yenilənməsi
   crmRenewalOrders CrmRenewalOrder[]
   crmAutoRenews    CrmAutoRenew[]
+  savedCards       SavedCard[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1667,6 +1668,12 @@ model Settings {
   epointFeePct  Float @default(3)
   taxPct        Float @default(2)
   cashoutFeePct Float @default(1.5)
+
+  // Profil → Abunəliklərim: yadda saxlanmış kartla avtomatik uzatma (admin → CRM yeniləmələri). Söndürüləndə
+  // müştəri kart seçimini görmür və kartdan tutulmur (lib/savedCards/server.ts → getSavedCardsConfig).
+  savedCardsEnabled   Boolean @default(false)
+  // true → Epoint `recurring-pay` (təkrar ödəniş, MIT); false → `execute-pay` (adi saxlanmış kart ödənişi)
+  savedCardsRecurring Boolean @default(true)
 
   updatedAt DateTime @updatedAt
 }
@@ -3508,9 +3515,58 @@ model CrmAutoRenew {
   /// null | BALANCE | NOT_RENEWABLE | PRICE | CRM — profildə göstərilir
   lastError        String?
   lastOrderId      String?
+  /// WALLET (balansdan) | CARD (yadda saxlanmış kartdan — SavedCard)
+  fundingSource    String    @default("WALLET")
+  savedCardId      String?
+  savedCard        SavedCard? @relation(fields: [savedCardId], references: [id], onDelete: SetNull)
+  /// CARD: müştərinin razılıq verdiyi məbləğ (kartdan tutulan, qəpik). CRM qiyməti bundan baha olsa tutulmur.
+  approvedChargeCents Int?
+  /// CARD: avtomatik ödənişə razılıq anı + mətn versiyası (lib/savedCards/shared.ts) + IP — mübahisədə sübut
+  consentAt        DateTime?
+  consentVersion   String?
+  consentIp        String?
+  /// CARD: bu bitmə tarixi üçün "kartdan tutulacaq" xəbərdarlığı göndərilib (tutma yalnız ondan ≥20 saat sonra)
+  noticeForEnd     String?
+  noticeSentAt     DateTime?
+  /// Müştəriyə gedən problem bildirişinin açarı (`<növ>:<endDate>`) — eyni dövrdə eyni bildiriş bir dəfə
+  alertKey         String?
+  /// CARD: nəticəsi hələ bilinməyən kart ödənişi (Transaction.id) — həll olunana qədər yeni cəhd yoxdur
+  lastPaymentId    String?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
   @@unique([userId, ref])
   @@index([enabled, phone])
+}
+
+/// Epoint-də yadda saxlanmış kart (Profil → Abunəliklərim → avtomatik uzatma). Kart nömrəsi / CVV / son istifadə
+/// tarixi BİZDƏ YOXDUR — yalnız Epoint-in kart identifikatoru (`card_id`) və maskalanmış nömrə (ilk 6 + son 4).
+model SavedCard {
+  /// Epoint card-registration `order_id`-si də budur (callback bu id ilə gəlir)
+  id               String    @id @default(cuid())
+  userId           String
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Epoint `card_id` (ce + rəqəmlər)
+  epointCardId     String?   @unique
+  /// PENDING (bank səhifəsində) | ACTIVE | FAILED (qeydiyyat alınmadı) | DECLINED (bank rədd etdi — vaxtı bitib,
+  /// bloklanıb) | REMOVED (müştəri sildi — identifikator bir daha işlədilmir)
+  status           String    @default("PENDING")
+  /// 123456******1234
+  mask             String?
+  cardName         String?
+  /// Epoint-dəki təkrar ödəniş razılığının bitməsi (maks. 1 il) — sonra kart yenidən əlavə olunmalıdır
+  recurExp         DateTime?
+  /// Kartı yadda saxlamağa razılıq (mətn versiyası + an + IP + brauzer) — mübahisədə sübut
+  consentVersion   String
+  consentAt        DateTime
+  consentIp        String?
+  consentUserAgent String?
+  lastUsedAt       DateTime?
+  lastError        String?
+  removedAt        DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  autoRenews       CrmAutoRenew[]
+
+  @@index([userId, status])
 }

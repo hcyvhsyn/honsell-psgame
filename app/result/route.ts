@@ -10,6 +10,7 @@ import {
 } from "@/lib/epoint";
 import { EPOINT_CART_PAYMENT_TYPE } from "@/lib/epointCartCheckout";
 import { finalizeEpointCheckoutPayment } from "@/lib/epointCheckoutDispatch";
+import { applyCardRegistrationResult } from "@/lib/savedCards/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -100,7 +101,12 @@ async function applyResult(payload: ResultPayload) {
 
   const status = epointResultIsSuccess(payload.decoded) ? "SUCCESS" : "FAILED";
   const tx = await prisma.transaction.findUnique({ where: { id: orderId } });
-  if (!tx) return { orderId, updated: false, reason: "ORDER_NOT_FOUND" };
+  if (!tx) {
+    // Kart qeydiyyatı (operation_code 001): order_id = SavedCard.id (lib/savedCards/server.ts).
+    const card = await applyCardRegistrationResult(orderId, payload.decoded);
+    if (card.handled) return { orderId, updated: true, status: card.status, kind: "card-registration" };
+    return { orderId, updated: false, reason: "ORDER_NOT_FOUND" };
+  }
 
   if (tx.type !== "DEPOSIT" && tx.type !== EPOINT_CART_PAYMENT_TYPE) {
     return { orderId, updated: false, reason: "UNSUPPORTED_TRANSACTION_TYPE" };

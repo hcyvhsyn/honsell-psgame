@@ -18,6 +18,7 @@ import {
   walletRenewalCharge,
   type AutoRenewError,
 } from "@/lib/abunelik/autoRenewShared";
+import { processCardRow, type CardStats } from "@/lib/abunelik/cardCharge";
 
 /** Balansdan CRM yeniləməsi — Transaction.type (mağaza alışı deyil: PURCHASE/SERVICE_PURCHASE statistikasına düşmür). */
 export const CRM_RENEWAL_WALLET_TX_TYPE = "CRM_RENEWAL";
@@ -27,6 +28,8 @@ export type CrmAutoRenewStats = {
   renewed: number;
   lowBalance: number;
   disabled: number;
+  /** Kartla avtomatik uzatma (lib/abunelik/cardCharge.ts) — `errors` ümumidir. */
+  card: Omit<CardStats, "errors">;
   errors: string[];
 };
 
@@ -36,12 +39,16 @@ function loadRows() {
   return prisma.crmAutoRenew.findMany({
     where: { enabled: true },
     orderBy: { phone: "asc" },
-    include: { user: { select: { id: true, disabled: true, verifiedPhone: true } } },
+    include: {
+      user: { select: { id: true, disabled: true, verifiedPhone: true } },
+      savedCard: { select: { id: true, userId: true, status: true, epointCardId: true, mask: true } },
+    },
   });
 }
 
 /**
- * Gündəlik cron addımı (/api/cron/subscriptions): avtomatik uzatması açıq CRM abunəlikləri — bitməyə
+ * Gündəlik cron addımı (/api/cron/subscriptions): avtomatik uzatması açıq CRM abunəlikləri. Mənbə `fundingSource`:
+ * CARD → yadda saxlanmış kart (lib/abunelik/cardCharge.ts — xəbərdarlıq, razılıq məbləği, Epoint), WALLET → bitməyə
  * AUTO_RENEW_DAYS_BEFORE gün qalmış balansdan CRM qiyməti + 3% tutulur, `CrmRenewalOrder` (paymentSource WALLET)
  * yaranır və kart ödənişi ilə EYNİ yoldan CRM-ə gedir (`pushCrmRenewalToCrm` — idempotent externalRef).
  *
@@ -50,7 +57,8 @@ function loadRows() {
  * Eyni bitmə dövrü iki dəfə tutulmur: `renewedForEnd` claim-i + açıq (PENDING) sifariş yoxlaması.
  */
 export async function runCrmAutoRenewals(): Promise<CrmAutoRenewStats> {
-  const stats: CrmAutoRenewStats = { checked: 0, renewed: 0, lowBalance: 0, disabled: 0, errors: [] };
+  const cardStats: CardStats = { notices: 0, charged: 0, failed: 0, errors: [] };
+  const stats: CrmAutoRenewStats = { checked: 0, renewed: 0, lowBalance: 0, disabled: 0, card: cardStats, errors: cardStats.errors };
   if (!isCrmConfigured()) return stats;
 
   const byPhone = new Map<string, Row[]>();
@@ -71,7 +79,7 @@ export async function runCrmAutoRenewals(): Promise<CrmAutoRenewStats> {
     for (const row of rows) {
       stats.checked += 1;
       try {
-        await processRow(row, items, stats);
+        await processRow(row, items, stats, cardStats);
       } catch (e) {
         stats.errors.push(`auto-renew ${row.id}: ${e instanceof Error ? e.message : String(e)}`);
       }
@@ -86,7 +94,7 @@ async function setState(id: string, data: { lastError?: AutoRenewError | null; e
   if (data.enabled === false) await pushStoreAutoRenewFlag({ phone: row.phone, ref: row.ref, enabled: false });
 }
 
-async function processRow(row: Row, items: CrmSubscriptionItem[], stats: CrmAutoRenewStats) {
+async function processRow(row: Row, items: CrmSubscriptionItem[], stats: CrmAutoRenewStats, cardStats: CardStats) {
   if (row.user.disabled || row.user.verifiedPhone !== row.phone) {
     await setState(row.id, { enabled: false, lastError: "NOT_RENEWABLE" });
     stats.disabled += 1;
@@ -101,6 +109,11 @@ async function processRow(row: Row, items: CrmSubscriptionItem[], stats: CrmAuto
   }
 
   const decision = autoRenewDecision(item, row.renewedForEnd);
+  if (row.fundingSource === "CARD") {
+    // Kartdan: əvvəl xəbərdarlıq (bitməyə ~7 gün), sonra tutma — ayrıca qaydalar (lib/abunelik/cardCharge.ts).
+    if ((await processCardRow(row, item, decision, cardStats, setState)) === "RENEWED") stats.renewed += 1;
+    return;
+  }
   if (decision === "WAIT" || decision === "DONE") return;
   if (decision === "BLOCKED") {
     // Açıq yeniləmə / hazırlanır — keçici, səhv deyil.

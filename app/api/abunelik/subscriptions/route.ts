@@ -6,7 +6,9 @@ import { fetchCrmSubscriptions } from "@/lib/crmRenewals";
 import { applySiteCharges } from "@/lib/abunelik/paymentHistory";
 import { consumeRateLimit } from "@/lib/rateLimit";
 import { getCurrentUser } from "@/lib/auth";
-import type { AutoRenewError, AutoRenewState } from "@/lib/abunelik/autoRenewShared";
+import type { AutoRenewError, AutoRenewSource, AutoRenewState } from "@/lib/abunelik/autoRenewShared";
+import { listUserCards, savedCardsEnabled } from "@/lib/savedCards/server";
+import type { SavedCardView } from "@/lib/savedCards/shared";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,7 +16,7 @@ export const dynamic = "force-dynamic";
 /**
  * GET /api/abunelik/subscriptions — daxil olmuş istifadəçinin SÜBUT olunmuş nömrəsinin (`User.verifiedPhone`)
  * CRM abunəlikləri (hesab məlumatları daxil) + son 30 günün saytdan yeniləmələri + balansdan avtomatik uzatma
- * seçimləri (`autoRenew[ref]`) və balans. Profil → Abunəliklərim.
+ * seçimləri (`autoRenew[ref]`), balans və yadda saxlanmış kartlar (admin açıb olanda). Profil → Abunəliklərim.
  */
 export async function GET() {
   if (!isAbunelikEnabled()) return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -62,10 +64,23 @@ export async function GET() {
       }),
       prisma.crmAutoRenew.findMany({
         where: { userId: phone.uid, phone: phone.e164 },
-        select: { ref: true, enabled: true, months: true, lastError: true, lastAttemptAt: true },
+        select: {
+          ref: true,
+          enabled: true,
+          months: true,
+          lastError: true,
+          lastAttemptAt: true,
+          fundingSource: true,
+          savedCardId: true,
+          approvedChargeCents: true,
+          noticeSentAt: true,
+          noticeForEnd: true,
+        },
       }),
       getCurrentUser(),
     ]);
+    const cardsEnabled = await savedCardsEnabled();
+    const cards: SavedCardView[] = cardsEnabled ? await listUserCards(phone.uid) : [];
     const autoRenew: Record<string, AutoRenewState> = {};
     for (const r of autoRows) {
       autoRenew[r.ref] = {
@@ -73,6 +88,10 @@ export async function GET() {
         months: r.months,
         lastError: (r.lastError as AutoRenewError | null) ?? null,
         lastAttemptAt: r.lastAttemptAt?.toISOString() ?? null,
+        source: r.fundingSource as AutoRenewSource,
+        cardId: r.savedCardId,
+        approvedChargeCents: r.approvedChargeCents,
+        noticeSentAt: r.noticeForEnd ? (r.noticeSentAt?.toISOString() ?? null) : null,
       };
     }
     return NextResponse.json(
@@ -84,6 +103,8 @@ export async function GET() {
         renewals,
         autoRenew,
         walletCents: user?.walletBalance ?? 0,
+        cardsEnabled,
+        cards,
       },
       { headers: { "Cache-Control": "no-store" } },
     );

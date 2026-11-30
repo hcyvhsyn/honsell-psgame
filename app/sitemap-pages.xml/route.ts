@@ -34,6 +34,7 @@ export async function GET() {
     { loc: `${SITE_URL}/haqqimizda`, lastModified: now, changeFrequency: "monthly", priority: 0.5 },
     { loc: `${SITE_URL}/mexfilik-siyaseti`, lastModified: now, changeFrequency: "yearly", priority: 0.3 },
     { loc: `${SITE_URL}/geri-qaytarma-siyaseti`, lastModified: now, changeFrequency: "yearly", priority: 0.3 },
+    { loc: `${SITE_URL}/avtomatik-odenis-sertleri`, lastModified: now, changeFrequency: "yearly", priority: 0.3 },
   ];
 
   const guideEntries: UrlEntry[] = getAllGuides().map((g) => ({

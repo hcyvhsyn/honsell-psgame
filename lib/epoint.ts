@@ -300,3 +300,96 @@ export function readEpointAmountCents(payload: EpointResultData) {
   if (!Number.isFinite(amount)) return null;
   return Math.round(amount * 100);
 }
+
+// ── Yadda saxlanmış kart (Profil → Abunəliklərim → kartla avtomatik uzatma, lib/savedCards/) ──────────────────
+
+const EPOINT_CARD_REGISTRATION_URL = "https://epoint.az/api/1/card-registration";
+const EPOINT_CARD_STATUS_URL = "https://epoint.az/api/1/get-status-card";
+const EPOINT_RECURRING_PAY_URL = "https://epoint.az/api/1/recurring-pay";
+const EPOINT_EXECUTE_PAY_URL = "https://epoint.az/api/1/execute-pay";
+
+/**
+ * Nəticəsi bilinən cavab (`ok: true` — Epoint cavab verdi, `body` onun JSON-u) və ya nəqliyyat xətası
+ * (`ok: false` — şəbəkə / 5xx / JSON deyil). Kartdan ödənişdə bu fərq VACİBDİR: nəqliyyat xətasında pulun
+ * tutulub-tutulmadığı bilinmir, ona görə təkrar cəhd edilmir (ikiqat tutma riski).
+ */
+export type EpointPostResult =
+  | { ok: true; httpStatus: number; body: Record<string, unknown> }
+  | { ok: false; httpStatus: number | null; error: string };
+
+async function postSignedEpoint(url: string, payload: Record<string, unknown>, privateKey: string): Promise<EpointPostResult> {
+  const signed = createSignedEpointPayload(payload, privateKey);
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams(signed),
+      cache: "no-store",
+      signal: AbortSignal.timeout(45_000),
+    });
+  } catch (e) {
+    return { ok: false, httpStatus: null, error: e instanceof Error ? e.message : "network error" };
+  }
+  const text = await response.text().catch(() => "");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { ok: false, httpStatus: response.status, error: text.slice(0, 300) || `Epoint HTTP ${response.status}` };
+  }
+  if (response.status >= 500 || !parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return { ok: false, httpStatus: response.status, error: `Epoint HTTP ${response.status}` };
+  }
+  return { ok: true, httpStatus: response.status, body: parsed as Record<string, unknown> };
+}
+
+export type EpointCardRegistrationRequest = {
+  public_key: string;
+  language: EpointLanguage;
+  /** SavedCard.id — callback (`operation_code` 001) bu id ilə gəlir. */
+  order_id: string;
+  /** 0 = ödəniş kartı (biz yalnız bunu işlədirik), 1 = pul köçürmə kartı. */
+  refund: 0;
+  description?: string;
+  success_redirect_url?: string;
+  error_redirect_url?: string;
+  /** ABB / Azericard: "unscheduled" — tutma vaxtı abunəliyin bitməsinə bağlıdır, sabit interval deyil. */
+  recurring?: "unscheduled";
+  /** Ymd; boş və ya 1 ildən uzaq olsa Epoint 1 il götürür. */
+  recur_exp?: string;
+};
+
+/** POST /api/1/card-registration → { status, redirect_url, card_id }. Nəticə kabinetdəki result_url-ə gəlir. */
+export function registerEpointCard(payload: EpointCardRegistrationRequest, privateKey: string) {
+  return postSignedEpoint(EPOINT_CARD_REGISTRATION_URL, payload, privateKey);
+}
+
+/** POST /api/1/get-status-card → { status: new|active|pending|rejected|expired|session_expired, mask, name, … }. */
+export function fetchEpointCardStatus(cardId: string, publicKey: string, privateKey: string) {
+  return postSignedEpoint(EPOINT_CARD_STATUS_URL, { public_key: publicKey, card_id: cardId }, privateKey);
+}
+
+export type EpointSavedCardChargeRequest = {
+  public_key: string;
+  language: EpointLanguage;
+  card_id: string;
+  /** Transaction.id — callback gəlsə `/result` onu tanıyır (dispatcher idempotentdir). */
+  order_id: string;
+  amount: number;
+  currency: "AZN";
+  description?: string;
+};
+
+/**
+ * Yadda saxlanmış kartdan tacir təşəbbüslü ödəniş (MIT). Default `recurring-pay` (ABB/Azericard-da təkrar ödəniş
+ * kimi, qalan banklarda Epoint adi saxlanmış kart ödənişi kimi keçirir); `useRecurring: false` → `execute-pay`.
+ * Sinxron cavab: { status: success|failed, code, transaction, amount, card_mask, … }.
+ */
+export function chargeEpointSavedCard(
+  payload: EpointSavedCardChargeRequest,
+  privateKey: string,
+  opts: { useRecurring: boolean },
+) {
+  return postSignedEpoint(opts.useRecurring ? EPOINT_RECURRING_PAY_URL : EPOINT_EXECUTE_PAY_URL, payload, privateKey);
+}

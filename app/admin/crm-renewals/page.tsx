@@ -1,4 +1,5 @@
 import CrmRenewalsAdminClient from "./CrmRenewalsAdminClient";
+import SavedCardsSettings from "./SavedCardsSettings";
 
 export const dynamic = "force-dynamic";
 
@@ -17,8 +18,11 @@ export default function AdminCrmRenewalsPage() {
           «Uğursuz» sifarişdə müştəriyə pul qaytarılmalıdır — «Cüzdana qaytar» CRM qiymətini cüzdana yazır (bir dəfə).
           Kart geri ödənişi lazımdırsa Epoint kabinetindən edin. «Balansdan avtomatik» sifarişlər (müştəri profildə
           avtomatik uzatmanı açıb, gündəlik cron balansdan tutur) uğursuz olanda pul balansa özü qayıdır.
+          «Kartdan avtomatik» sifarişdə (yadda saxlanmış kart) müştəri köhnə bitmə tarixinə qədər yazsa, şərtlərə görə
+          (/avtomatik-odenis-sertleri) pul tam qaytarılmalıdır: Epoint kabinetindən karta qaytar və CRM-də uzatmanı geri al.
         </p>
       </div>
+      <SavedCardsSettings />
       <CrmRenewalsAdminClient />
     </div>
   );

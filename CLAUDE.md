@@ -298,6 +298,7 @@ yazanda da əlavə et:
 | Səbət (kart, Apple/Google Pay, taksit, cüzdan, referal) | [checkout/route.ts](app/api/cart/checkout/route.ts) |
 | CRM abunəlik yeniləməsi (profil → Abunəliklərim, kart) | `renewalCharge` ([lib/abunelik/charge.ts](lib/abunelik/charge.ts)) — UI və server eyni funksiya |
 | CRM abunəliyinin balansdan avtomatik uzadılması | `walletRenewalCharge` ([lib/abunelik/autoRenewShared.ts](lib/abunelik/autoRenewShared.ts)) — 5 ₼ minimumu yoxdur |
+| CRM abunəliyinin yadda saxlanmış kartdan avtomatik uzadılması | `renewalCharge` ([lib/abunelik/cardCharge.ts](lib/abunelik/cardCharge.ts)) — kart kimi, 5 ₼ minimumu ilə |
 | PS Plus / EA Play cüzdandan avto-yeniləmə | [cron/subscriptions](app/api/cron/subscriptions/route.ts) (xatırlatma/“balans çatmır” da qiymət+haqq ilə) |
 | Birbaşa alış (`/api/services/checkout`, `/api/games/[id]/purchase`) — UI çağırmır | route-ların özündə |
 | Qutu açılışı (cüzdan) | `openLootBox` ([lib/lootBoxes.ts](lib/lootBoxes.ts)) |
@@ -1220,7 +1221,8 @@ daxil olmuş istifadəçini profilə yönləndirir. Giriş səhifəsində "Whats
 | UI | [components/abunelik/AbunelikClient.tsx](components/abunelik/AbunelikClient.tsx) (`mode="profile" \| "login"`) |
 | CRM klienti + CRM-ə ötürmə | [lib/crmRenewals.ts](lib/crmRenewals.ts) |
 | Ödəniş tamamlanması | [lib/crmRenewalCheckout.ts](lib/crmRenewalCheckout.ts) + [lib/epointCheckoutDispatch.ts](lib/epointCheckoutDispatch.ts) |
-| API | `app/api/abunelik/{otp/send,otp/verify,subscriptions,renew,auto-renew}` |
+| API | `app/api/abunelik/{otp/send,otp/verify,subscriptions,renew,auto-renew,cards,renewal-intent}` |
+| Yadda saxlanmış kart + kartdan avtomatik uzatma | [lib/savedCards/](lib/savedCards/) (`shared.ts` saf qaydalar + razılıq mətnləri, `server.ts`), [lib/abunelik/cardCharge.ts](lib/abunelik/cardCharge.ts), bildirişlər [autoRenewNotify.ts](lib/abunelik/autoRenewNotify.ts), UI [SavedCards.tsx](components/abunelik/SavedCards.tsx), şərtlər [/avtomatik-odenis-sertleri](app/avtomatik-odenis-sertleri/page.tsx) |
 | Balansdan avtomatik uzatma | [lib/abunelik/autoRenew.ts](lib/abunelik/autoRenew.ts) (cron) + [autoRenewShared.ts](lib/abunelik/autoRenewShared.ts) (saf qaydalar) |
 | CRM → nəticə | `POST /api/partner/crm-renewals/complete` |
 | Admin | `/admin/crm-renewals` (CRM-ə yenidən göndər, Tamamlandı/Uğursuz, Cüzdana qaytar) |
@@ -1287,6 +1289,29 @@ daxil olmuş istifadəçini profilə yönləndirir. Giriş səhifəsində "Whats
   (`autoRefundWalletOrder` — sinxron CRM cavabı və `crm-renewals/complete`). Family/NI/PS-in CRM ödəniş tarixçəsi bank
   sətrindən gəlir — balans ödənişi orada yoxdursa `applySiteCharges` "Balansdan" nişanı ilə əlavə edir.
   Açar dəyişəndə (və cron söndürəndə) CRM-ə `pushStoreAutoRenewFlag` gedir — CRM o abunəliyə bitiş sualı göndərmir.
+- **Kartdan avtomatik uzatma** (2026-11-30; Epoint-də `recurring-pay` aktivdir). ⛔ **Açarlar env-də DEYİL, admin
+  paneldədir** (sahibin qərarı): Admin → CRM yeniləmələri → "Kartla avtomatik uzatma" (`Settings.savedCardsEnabled`,
+  default söndürülü; `Settings.savedCardsRecurring` — `recurring-pay` / `execute-pay`), API `/api/admin/saved-cards`,
+  oxuma `getSavedCardsConfig()` (30 san. keş). Söndürülübsə UI-da heç nə görünmür, API 404/409, cron kartdan tutmur;
+  söndürəndə / açanda kartla açıq avtomatik uzatmalar silinmir, CRM-ə flag göndərilir (söndürülüb → CRM adi
+  xəbərdarlıq göndərsin). `CrmAutoRenew.fundingSource` WALLET | CARD. ⛔ **Hüquqi qoruyucular — pozma:** (1) kartı saxlamağa (`SavedCard.consent*`) və HƏR abunəlik üçün
+  avtomatik tutmağa (`CrmAutoRenew.consent*` + `approvedChargeCents`) AYRI, əvvəlcədən işarəsiz razılıq; server mətn
+  versiyasını və ekranda görünən məbləği yoxlayır; (2) tutmadan əvvəl WhatsApp xəbərdarlığı (bitməyə 7 gün, `noticeForEnd`)
+  — xəbərdarlıq getməyibsə və ya 20 saat keçməyibsə TUTULMUR (`cardChargeStep`); (3) CRM qiyməti razılıq məbləğindən
+  bahadırsa TUTULMUR (`PRICE_UP`, müştəri yenidən təsdiqləyir); razılıq konkret müddətədir — başqa müddətə keçilmir;
+  (4) qəbz + uğursuzluq bildirişi (`alertKey` — dövrdə bir dəfə); (5) qəti rədd (`classifyCardDecline` HARD: kart bitib,
+  bloklanıb, 180 "kart sahibi dayandırıb") → kart `DECLINED`, avtomatik uzatmalar söndürülür, təkrar YOX; keçici → gündə
+  bir dəfə güzəşt sonuna qədər. Mətni / qaydanı dəyişəndə `*_CONSENT_VERSION` artır və şərtlər səhifəsini yenilə.
+  - Kart nömrəsi bizə HEÇ VAXT gəlmir: `POST /api/abunelik/cards` → Epoint `card-registration` (recurring
+    "unscheduled", `order_id` = SavedCard.id) → bank səhifəsi → nəticə `/result`-a (Transaction tapılmasa
+    `applyCardRegistrationResult`) və ya qayıdışda `get-status-card` (`listUserCards`). Brauzerə `epointCardId` getmir.
+  - Tutma kart yeniləməsi ilə EYNİ yoldur: `Transaction` CHECKOUT_PAYMENT (metadata `gateway: "epoint-card"`) PENDING →
+    `recurring-pay` (admin rejimi `execute-pay` seçibsə o) → `finalizeEpointCheckoutPayment` → `CrmRenewalOrder`
+    paymentSource EPOINT (CRM bank sətri yazır). Callback eyni `order_id` ilə gəlsə dispatcher idempotentdir.
+  - **Nəticəsi bilinməyən cavab** (şəbəkə / 5xx) → ödəniş PENDING, `lastPaymentId` dövrü kilidləyir — növbəti cron
+    `get-status` ilə həll edir; 48 saatda nəticə yoxdursa FAILED, dövr AÇILMIR (ikiqat tutma olmasın), müştəriyə link.
+  - Kart silinəndə / rədd ediləndə (`retireCard`) həmin kartla açıq avtomatik uzatmalar söndürülür + CRM-ə flag false.
+  - Lokal: `EPOINT_MOCK=1` — qeydiyyat dərhal aktiv, tutma uğurlu (Epoint-ə getmir). Test: `npm run test:crmrenewal`.
 - **Netflix kodu** (Netflix otağı kartında, [NetflixCodesBox](components/abunelik/NetflixCodesBox.tsx)): Netflix-in master
   hesabın poçtuna göndərdiyi kodlar (son 15 dəq.) — `GET /api/abunelik/netflix-codes` → CRM `GET /api/partner/netflix-codes`
   (`verifiedPhone` ilə, yalnız aktiv otaq). Blok açılanda 3 dəq. hər 5 san. sorğulanır. Ortaq hesabda otaqların hamısı eyni

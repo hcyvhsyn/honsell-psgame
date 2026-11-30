@@ -16,6 +16,8 @@ type Row = {
   paymentSource?: string;
   /** 3% xidmət haqqı (ödəniş metadata-sından; köhnə sifarişlərdə 0). */
   serviceFeeCents: number;
+  /** Yadda saxlanmış kartdan avtomatik tutulub (paymentSource EPOINT). */
+  autoCard?: boolean;
   status: "PENDING" | "SUCCESS" | "FAILED";
   crmStatus: string | null;
   crmSyncedAt: string | null;
@@ -148,6 +150,9 @@ export default function CrmRenewalsAdminClient() {
                   <span className="font-mono text-zinc-500">{r.orderCode}</span>
                   {r.paymentSource === "WALLET" && (
                     <span className="rounded-full bg-violet-100 px-2 py-0.5 font-semibold text-violet-800">Balansdan avtomatik</span>
+                  )}
+                  {r.autoCard && (
+                    <span className="rounded-full bg-sky-100 px-2 py-0.5 font-semibold text-sky-800">Kartdan avtomatik</span>
                   )}
                   {r.crmStatus && <span className="text-zinc-500">· {CRM_STATUS[r.crmStatus] ?? r.crmStatus}</span>}
                 </div>

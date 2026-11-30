@@ -63,6 +63,7 @@ const LINK_GROUPS: { title: string; links: FooterLink[] }[] = [
 const LEGAL_LINKS: FooterLink[] = [
   { label: "Məxfilik siyasəti", href: "/mexfilik-siyaseti" },
   { label: "Geri qaytarma siyasəti", href: "/geri-qaytarma-siyaseti" },
+  { label: "Avtomatik ödəniş şərtləri", href: "/avtomatik-odenis-sertleri" },
 ];
 
 function FooterAnchor({ link }: { link: FooterLink }) {

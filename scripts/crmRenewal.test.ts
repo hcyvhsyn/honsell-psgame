@@ -17,6 +17,15 @@ import {
   pickAutoRenewMonths,
   walletRenewalCharge,
 } from "../lib/abunelik/autoRenewShared";
+import {
+  CARD_NOTICE_DAYS_BEFORE,
+  CARD_NOTICE_MIN_HOURS,
+  autoChargeConsentText,
+  cardChargeStep,
+  cardLabel,
+  classifyCardDecline,
+  fmtAzDate,
+} from "../lib/savedCards/shared";
 
 // ── Nömrə ──
 const az = { e164: "+994501234567", phone9: "501234567" };
@@ -150,6 +159,52 @@ assert.ok(("x" + CRM_PLACEHOLDER_EMAIL_SUFFIX).endsWith("@crm.honsell.invalid"))
   ]);
   assert.equal(out2[0].payments!.length, 1);
   assert.equal(out2[0].payments![0].viaWallet, true);
+}
+
+// ── Yadda saxlanmış kartla avtomatik uzatma ──
+{
+  const now = new Date("2026-12-01T10:00:00Z");
+  const base = { endDate: "2026-12-08", renewable: true, noticeForEnd: null, noticeSentAt: null, now };
+  // Xəbərdarlıq pəncərəsindən əvvəl heç nə
+  assert.equal(cardChargeStep({ ...base, daysLeft: CARD_NOTICE_DAYS_BEFORE + 1, due: false }), "WAIT");
+  // 7 gün qalmış — xəbərdarlıq, tutma YOX
+  assert.equal(cardChargeStep({ ...base, daysLeft: CARD_NOTICE_DAYS_BEFORE, due: false }), "NOTICE");
+  // Gec açılıb (artıq uzatma vaxtıdır), amma xəbərdarlıq getməyib → əvvəl xəbərdarlıq, bu gün TUTULMUR
+  assert.equal(cardChargeStep({ ...base, daysLeft: 2, due: true }), "NOTICE");
+  // Xəbərdarlıq başqa dövr üçündür → yenidən xəbərdarlıq
+  assert.equal(
+    cardChargeStep({ ...base, daysLeft: 4, due: true, noticeForEnd: "2026-11-08", noticeSentAt: new Date("2026-11-01T10:00:00Z") }),
+    "NOTICE",
+  );
+  const noticed = { ...base, noticeForEnd: "2026-12-08" };
+  // Xəbərdarlıq gedib, hələ uzatma vaxtı deyil
+  assert.equal(cardChargeStep({ ...noticed, daysLeft: 6, due: false, noticeSentAt: new Date("2026-11-30T10:00:00Z") }), "WAIT");
+  // Uzatma vaxtıdır, xəbərdarlıqdan 20 saat keçməyib → gözlə
+  const recent = new Date(now.getTime() - (CARD_NOTICE_MIN_HOURS - 1) * 3600_000);
+  assert.equal(cardChargeStep({ ...noticed, daysLeft: 4, due: true, noticeSentAt: recent }), "WAIT");
+  // ≥20 saat keçib → tut
+  const old = new Date(now.getTime() - CARD_NOTICE_MIN_HOURS * 3600_000);
+  assert.equal(cardChargeStep({ ...noticed, daysLeft: 4, due: true, noticeSentAt: old }), "CHARGE");
+  // Uzadıla bilmir → heç nə (xəbərdarlıq da yox)
+  assert.equal(cardChargeStep({ ...base, daysLeft: 5, due: false, renewable: false }), "WAIT");
+  // Güzəşt müddəti keçib → heç nə
+  assert.equal(cardChargeStep({ ...noticed, daysLeft: -AUTO_RENEW_GRACE_DAYS - 1, due: false, noticeSentAt: old }), "WAIT");
+  assert.ok(CARD_NOTICE_DAYS_BEFORE > AUTO_RENEW_DAYS_BEFORE, "xəbərdarlıq tutmadan əvvəl olmalıdır");
+
+  // Rədd kodları: qəti → kart söndürülür (təkrar cəhd qadağandır)
+  for (const c of ["101", "104", "111", "125", "180", "208", "209"]) assert.equal(classifyCardDecline(c, ""), "HARD", c);
+  for (const c of ["116", "121", "100", "907"]) assert.equal(classifyCardDecline(c, ""), "SOFT", c);
+  for (const c of ["109", "120"]) assert.equal(classifyCardDecline(c, ""), "MERCHANT", c);
+  assert.equal(classifyCardDecline("500", "User card not found"), "HARD");
+
+  assert.equal(cardLabel("416973******1234"), "•••• 1234");
+  assert.equal(cardLabel(null), "Kart");
+  assert.equal(fmtAzDate("2026-12-12", now), "12 dekabr");
+  assert.equal(fmtAzDate("2027-01-03", now), "3 yanvar 2027");
+  const consent = autoChargeConsentText({ title: "Netflix", months: 3, chargeCents: 2163, card: "•••• 1234" });
+  for (const part of ["Netflix", "3 ay", "21.63 ₼", "•••• 1234", `${AUTO_RENEW_DAYS_BEFORE} gün`, "söndürə"]) {
+    assert.ok(consent.includes(part), `razılıq mətnində "${part}" yoxdur`);
+  }
 }
 
 console.log("crmRenewal: bütün testlər keçdi");

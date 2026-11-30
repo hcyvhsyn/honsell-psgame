@@ -18,7 +18,23 @@ export function walletRenewalCharge(priceAzn: number): { priceCents: number; ser
   return { priceCents, serviceFeeCents, chargeCents: priceCents + serviceFeeCents };
 }
 
-export type AutoRenewError = "BALANCE" | "NOT_RENEWABLE" | "PRICE" | "CRM";
+export type AutoRenewError =
+  | "BALANCE"
+  | "NOT_RENEWABLE"
+  | "PRICE"
+  | "CRM"
+  /** Kart seçilib, amma aktiv kart yoxdur (silinib / bank rədd edib / qeydiyyat bitib). */
+  | "CARD"
+  /** Bank kartı qəti rədd etdi — kart söndürüldü, yeni kart lazımdır. */
+  | "CARD_DECLINED"
+  /** Kartdan ödəniş alınmadı (balans, limit…) — növbəti gün yenidən cəhd. */
+  | "CARD_FAILED"
+  /** Kart ödənişinin nəticəsi hələ gəlməyib — yeni cəhd edilmir. */
+  | "CARD_PENDING"
+  /** CRM qiyməti razılıq verilən məbləğdən bahadır — yenidən təsdiq lazımdır. */
+  | "PRICE_UP";
+
+export type AutoRenewSource = "WALLET" | "CARD";
 
 /** Profilə gedən vəziyyət (GET /api/abunelik/subscriptions → `autoRenew[ref]`). */
 export type AutoRenewState = {
@@ -26,6 +42,14 @@ export type AutoRenewState = {
   months: number;
   lastError: AutoRenewError | null;
   lastAttemptAt: string | null;
+  /** Köhnə sətirlərdə yoxdur → WALLET. */
+  source?: AutoRenewSource;
+  /** CARD: SavedCard.id (Epoint card_id brauzerə getmir). */
+  cardId?: string | null;
+  /** CARD: razılıq verilən məbləğ (qəpik). */
+  approvedChargeCents?: number | null;
+  /** CARD: bu dövr üçün "kartdan tutulacaq" xəbərdarlığı göndərilib. */
+  noticeSentAt?: string | null;
 };
 
 export const AUTO_RENEW_ERROR_NOTE: Record<AutoRenewError, string> = {
@@ -33,6 +57,11 @@ export const AUTO_RENEW_ERROR_NOTE: Record<AutoRenewError, string> = {
   NOT_RENEWABLE: "Bu abunəlik hazırda avtomatik uzana bilmir — bizə WhatsApp-da yaz.",
   PRICE: "Seçdiyin müddət artıq yoxdur — başqa müddət seç.",
   CRM: "Son cəhd alınmadı, yenidən yoxlanılacaq.",
+  CARD: "Seçilmiş kart artıq aktiv deyil — yeni kart əlavə et və ya balansı seç.",
+  CARD_DECLINED: "Bank kartı rədd etdi və kart söndürüldü — yeni kart əlavə et və ya «Uzat» ilə ödə.",
+  CARD_FAILED: "Son cəhddə kartdan ödəniş alınmadı — növbəti gün yenidən cəhd olunacaq.",
+  CARD_PENDING: "Son kart ödənişinin nəticəsi gözlənilir — təsdiqlənənə qədər yeni cəhd edilmir.",
+  PRICE_UP: "Qiymət razılaşdığın məbləğdən baha olub — kartdan tutulmadı. Yeni məbləği təsdiqlə.",
 };
 
 type DueItem = {

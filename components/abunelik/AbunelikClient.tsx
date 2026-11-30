@@ -26,8 +26,18 @@ import {
   AUTO_RENEW_DAYS_BEFORE,
   AUTO_RENEW_ERROR_NOTE,
   walletRenewalCharge,
+  type AutoRenewSource,
   type AutoRenewState,
 } from "@/lib/abunelik/autoRenewShared";
+import { AUTO_CHARGE_CONSENT_VERSION, autoChargeConsentText, type SavedCardView } from "@/lib/savedCards/shared";
+import {
+  AddCardButton,
+  ConsentCheckbox,
+  SavedCardsContext,
+  SavedCardsPanel,
+  useSavedCards,
+  type SavedCardsState,
+} from "@/components/abunelik/SavedCards";
 
 type Option = { months: number; priceAzn: number; newEndDate: string };
 type Item = {
@@ -73,6 +83,9 @@ type ListData = {
   /** Balansdan avtomatik uzatma seçimləri ref üzrə (köhnə cavabda yoxdur). */
   autoRenew?: Record<string, AutoRenewState>;
   walletCents?: number;
+  /** Admin → CRM yeniləmələri: kartla avtomatik uzatma açıqdır. */
+  cardsEnabled?: boolean;
+  cards?: SavedCardView[];
 };
 
 // Kart qabığı navbar-ın çərçivə + bənövşəyi kölgəsidir (globals.css `honsell-glow-card`, 2026-11 —
@@ -253,7 +266,11 @@ function crmSummaryEntry(item: Item, autoRenew: AutoRenewState | undefined, wall
     pending,
     anchorId: `abunelik-${item.ref}`,
     renewable: (item.renewal?.options.length ?? 0) > 0 && !item.blockedReason,
-    autoRenew: !!autoOption && walletCents >= walletRenewalCharge(autoOption.priceAzn).chargeCents,
+    autoRenew:
+      !!autoOption &&
+      (autoRenew?.source === "CARD"
+        ? !["CARD", "CARD_DECLINED", "PRICE_UP", "PRICE"].includes(autoRenew.lastError ?? "")
+        : walletCents >= walletRenewalCharge(autoOption.priceAzn).chargeCents),
   };
 }
 
@@ -372,8 +389,10 @@ function RenewalPlanControl({ item }: { item: Item }) {
 }
 
 /**
- * Balansdan avtomatik uzatma (PS Plus-dakı kimi): vaxtı çatanda gündəlik cron balansdan CRM qiyməti + 3% tutub
- * uzadır (lib/abunelik/autoRenew.ts). Burada yalnız seçim saxlanılır — pul burada tutulmur.
+ * Avtomatik uzatma: balansdan (PS Plus-dakı kimi) və ya yadda saxlanmış kartdan (admin açıb olanda). Vaxtı
+ * çatanda gündəlik cron tutur (lib/abunelik/autoRenew.ts) — burada yalnız seçim saxlanılır, pul tutulmur.
+ * Kart seçimi AÇIQ razılıq tələb edir: məbləğ + kart + vaxt yazılmış checkbox, sonra "Təsdiqlə" (server məbləği
+ * yenidən yoxlayır və razılıq məbləği kimi saxlayır — CRM qiyməti bahalaşsa kartdan tutulmur).
  */
 function CrmAutoRenewControl({
   item,
@@ -388,74 +407,280 @@ function CrmAutoRenewControl({
   walletCents: number;
   onChange: (ref: string, state: AutoRenewState) => void;
 }) {
+  const savedCards = useSavedCards();
+  const activeCards = savedCards.cards.filter((c) => c.status === "ACTIVE");
+  const cardsOn = savedCards.enabled;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const enabled = !!state?.enabled;
-  const months = state && options.some((o) => o.months === state.months) ? state.months : options[0].months;
-  const option = options.find((o) => o.months === months) ?? options[0];
-  const charge = walletRenewalCharge(option.priceAzn);
-  const short = enabled && walletCents < charge.chargeCents;
+  const savedSource: AutoRenewSource = state?.source ?? "WALLET";
+  const savedMonths = state && options.some((o) => o.months === state.months) ? state.months : options[0].months;
 
-  const save = async (nextEnabled: boolean, nextMonths: number) => {
+  // Kartla açmaq / dəyişmək üçün qaralama — "Təsdiqlə" basılana qədər serverə getmir.
+  const [draft, setDraft] = useState<{ months: number; cardId: string | null } | null>(null);
+  const [consent, setConsent] = useState(false);
+  const defaultCardId =
+    (state?.cardId && activeCards.some((c) => c.id === state.cardId) ? state.cardId : null) ??
+    (savedCards.preferredCardId && activeCards.some((c) => c.id === savedCards.preferredCardId) ? savedCards.preferredCardId : null) ??
+    activeCards[0]?.id ??
+    null;
+  const openDraft = (patch?: Partial<{ months: number; cardId: string | null }>) => {
+    setConsent(false);
+    setErr(null);
+    setDraft({ months: savedMonths, cardId: defaultCardId, ...patch });
+  };
+  // Bank səhifəsindən bu abunəlik üçün qayıdılıb (?kart=ok&uzat=<ref>) — kart razılığı paneli açıq gəlsin.
+  const returnedCardReady =
+    savedCards.returnRef === item.ref &&
+    !!savedCards.preferredCardId &&
+    activeCards.some((c) => c.id === savedCards.preferredCardId);
+  useEffect(() => {
+    if (returnedCardReady && !enabled && draft == null) openDraft({ cardId: savedCards.preferredCardId });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [returnedCardReady]);
+
+  const months = draft?.months ?? savedMonths;
+  const option = options.find((o) => o.months === months) ?? options[0];
+  const walletCharge = walletRenewalCharge(option.priceAzn).chargeCents;
+  const cardCharge = renewalCharge(option.priceAzn).chargeCents;
+  const showCard = draft != null || (enabled && savedSource === "CARD");
+  const charge = showCard ? cardCharge : walletCharge;
+  const short = enabled && savedSource === "WALLET" && draft == null && walletCharge > walletCents;
+  const savedCard = savedCards.cards.find((c) => c.id === state?.cardId);
+  const draftCard = activeCards.find((c) => c.id === draft?.cardId);
+
+  const post = async (payload: Record<string, unknown>) => {
     setBusy(true);
     setErr(null);
     try {
       const res = await fetch("/api/abunelik/auto-renew", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ref: item.ref, enabled: nextEnabled, months: nextMonths }),
+        body: JSON.stringify({ ref: item.ref, ...payload }),
       });
       const json = await res.json().catch(() => null);
       if (!res.ok) {
         setErr(json?.error || "Yadda saxlanmadı. Yenidən cəhd et.");
-        return;
+        if (json?.code === "PRICE_CHANGED" || json?.code === "CARD") savedCards.reload();
+        return null;
       }
-      onChange(item.ref, {
-        enabled: nextEnabled,
-        months: nextMonths,
-        lastError: null,
-        lastAttemptAt: state?.lastAttemptAt ?? null,
-      });
+      return json as { enabled: boolean; months?: number; source?: AutoRenewSource; approvedChargeCents?: number | null };
     } finally {
       setBusy(false);
     }
   };
 
+  const saveWallet = async (nextEnabled: boolean, nextMonths: number) => {
+    const r = await post({ enabled: nextEnabled, months: nextMonths, source: "WALLET" });
+    if (!r) return;
+    setDraft(null);
+    onChange(item.ref, {
+      ...(state ?? { lastAttemptAt: null }),
+      enabled: nextEnabled,
+      months: nextMonths,
+      lastError: null,
+      source: nextEnabled ? "WALLET" : savedSource,
+      cardId: nextEnabled ? null : (state?.cardId ?? null),
+      approvedChargeCents: nextEnabled ? null : (state?.approvedChargeCents ?? null),
+      noticeSentAt: null,
+    });
+  };
+
+  const disable = async () => {
+    const r = await post({ enabled: false, months: savedMonths, source: savedSource });
+    if (!r) return;
+    setDraft(null);
+    onChange(item.ref, { ...(state ?? { lastAttemptAt: null, months: savedMonths }), enabled: false, lastError: null });
+  };
+
+  const confirmCard = async () => {
+    if (!draft?.cardId || !consent) return;
+    const r = await post({
+      enabled: true,
+      months: draft.months,
+      source: "CARD",
+      cardId: draft.cardId,
+      consent: true,
+      consentVersion: AUTO_CHARGE_CONSENT_VERSION,
+      expectedChargeCents: cardCharge,
+    });
+    if (!r) return;
+    onChange(item.ref, {
+      lastAttemptAt: state?.lastAttemptAt ?? null,
+      enabled: true,
+      months: draft.months,
+      lastError: null,
+      source: "CARD",
+      cardId: draft.cardId,
+      approvedChargeCents: r.approvedChargeCents ?? cardCharge,
+      noticeSentAt: null,
+    });
+    setDraft(null);
+    setConsent(false);
+  };
+
+  const endIso = item.endDate;
+  const chargeDate =
+    endIso && !Number.isNaN(new Date(endIso).getTime())
+      ? new Date(new Date(endIso).getTime() - AUTO_RENEW_DAYS_BEFORE * 86400000).toISOString()
+      : null;
+  const errorShown =
+    state?.lastError && state.lastError !== "BALANCE" && (enabled || state.lastError === "CARD" || state.lastError === "CARD_DECLINED")
+      ? state.lastError
+      : null;
+
   return (
     <div className="mt-4 rounded-2xl border border-zinc-200 p-3 dark:border-white/10">
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-sm font-black text-zinc-900 dark:text-white">Balansdan avtomatik uzat</p>
+          <p className="text-sm font-black text-zinc-900 dark:text-white">{cardsOn ? "Avtomatik uzat" : "Balansdan avtomatik uzat"}</p>
           <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-            {enabled
-              ? `Bitməyə ${AUTO_RENEW_DAYS_BEFORE} gün qalmış balansdan ${fmtCents(charge.chargeCents)} (${CART_SERVICE_FEE_PCT}% xidmət haqqı daxil) tutulur, ${monthsLabel(months)} uzanır.`
-              : "Vaxtı çatanda balansdan özü uzansın — hər dəfə ödəmək lazım olmasın."}
+            {enabled && savedSource === "CARD"
+              ? `Bitməyə ${AUTO_RENEW_DAYS_BEFORE} gün qalmış ${savedCard?.label ?? "kart"} kartından ${fmtCents(state?.approvedChargeCents ?? cardCharge)} tutulur, ${monthsLabel(savedMonths)} uzanır. Tutmadan əvvəl WhatsApp-da xəbər veririk.`
+              : enabled
+                ? `Bitməyə ${AUTO_RENEW_DAYS_BEFORE} gün qalmış balansdan ${fmtCents(walletCharge)} (${CART_SERVICE_FEE_PCT}% xidmət haqqı daxil) tutulur, ${monthsLabel(savedMonths)} uzanır.`
+                : "Vaxtı çatanda özü uzansın — hər dəfə ödəmək lazım olmasın."}
           </p>
         </div>
-        <Switch checked={enabled} busy={busy} label="Balansdan avtomatik uzat" onClick={() => void save(!enabled, months)} />
+        <Switch
+          checked={enabled}
+          busy={busy}
+          label="Avtomatik uzat"
+          onClick={() => {
+            if (enabled) void disable();
+            else if (draft) setDraft(null);
+            else if (cardsOn && savedSource === "CARD") openDraft();
+            else void saveWallet(true, savedMonths);
+          }}
+        />
       </div>
-      {enabled && options.length > 1 && (
+
+      {cardsOn && (enabled || draft) && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-sm" role="radiogroup" aria-label="Ödəniş üsulu">
+          <span className="text-zinc-600 dark:text-zinc-400">Ödəniş:</span>
+          {(["WALLET", "CARD"] as const).map((src) => {
+            const on = draft ? src === "CARD" : savedSource === src;
+            return (
+              <button
+                key={src}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                disabled={busy}
+                onClick={() => {
+                  if (src === "WALLET") void saveWallet(true, months);
+                  else if (!draft) openDraft();
+                }}
+                className={`rounded-full px-3 py-1.5 text-xs font-black transition ${
+                  on
+                    ? "bg-violet-600 text-white"
+                    : "bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:bg-white/10 dark:text-zinc-200 dark:hover:bg-white/15"
+                }`}
+              >
+                {src === "WALLET" ? "Balansdan" : "Kartdan"}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {(enabled || draft) && options.length > 1 && (
         <label className="mt-3 flex flex-wrap items-center gap-2 text-sm">
           <span className="text-zinc-600 dark:text-zinc-400">Hər dəfə:</span>
           <select
             value={months}
             disabled={busy}
-            onChange={(e) => void save(true, Number(e.target.value))}
+            onChange={(e) => {
+              const m = Number(e.target.value);
+              if (draft) setDraft({ ...draft, months: m });
+              else if (savedSource === "CARD") openDraft({ months: m });
+              else void saveWallet(true, m);
+            }}
             className="rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-sm font-bold text-zinc-900 outline-none focus:border-violet-500 dark:border-white/10 dark:bg-zinc-900 dark:text-white"
           >
             {options.map((o) => (
               <option key={o.months} value={o.months}>
-                {monthsLabel(o.months)} — {fmtCents(walletRenewalCharge(o.priceAzn).chargeCents)}
+                {monthsLabel(o.months)} — {fmtCents(showCard ? renewalCharge(o.priceAzn).chargeCents : walletRenewalCharge(o.priceAzn).chargeCents)}
               </option>
             ))}
           </select>
         </label>
       )}
+
+      {draft && (
+        <div className="mt-3 space-y-3 rounded-2xl bg-violet-500/[0.06] p-3 ring-1 ring-violet-500/25">
+          {activeCards.length === 0 ? (
+            <>
+              <p className="text-xs text-zinc-600 dark:text-zinc-400">Əvvəlcə kart əlavə et — sonra bu abunəlik üçün təsdiqləyəcəksən.</p>
+              <AddCardButton returnRef={item.ref} compact />
+            </>
+          ) : (
+            <>
+              {activeCards.length > 1 && (
+                <label className="flex flex-wrap items-center gap-2 text-sm">
+                  <span className="text-zinc-600 dark:text-zinc-400">Kart:</span>
+                  <select
+                    value={draft.cardId ?? ""}
+                    onChange={(e) => {
+                      setConsent(false);
+                      setDraft({ ...draft, cardId: e.target.value });
+                    }}
+                    className="rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-sm font-bold text-zinc-900 outline-none focus:border-violet-500 dark:border-white/10 dark:bg-zinc-900 dark:text-white"
+                  >
+                    {activeCards.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.label}
+                        {c.cardName ? ` · ${c.cardName}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <ConsentCheckbox
+                key={`${draft.cardId}:${draft.months}`}
+                checked={consent}
+                onChange={setConsent}
+                text={autoChargeConsentText({
+                  title: item.title,
+                  months: draft.months,
+                  chargeCents: cardCharge,
+                  card: draftCard?.label ?? "seçilmiş",
+                })}
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={!consent || busy || !draft.cardId}
+                  onClick={() => void confirmCard()}
+                  className="inline-flex items-center gap-2 rounded-full bg-violet-600 px-4 py-2 text-sm font-black text-white transition hover:bg-violet-500 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />} Təsdiqlə — {fmtCents(cardCharge)}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDraft(null)}
+                  className="rounded-full px-3 py-2 text-sm font-bold text-zinc-500 transition hover:bg-zinc-100 dark:hover:bg-white/10"
+                >
+                  Ləğv et
+                </button>
+                <AddCardButton returnRef={item.ref} compact />
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {enabled && savedSource === "CARD" && !draft && chargeDate && (
+        <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
+          Növbəti ödəniş: ~{fmtDate(chargeDate)} · {fmtCents(state?.approvedChargeCents ?? cardCharge)}
+          {state?.noticeSentAt ? " · xəbərdarlıq göndərilib" : ""}
+        </p>
+      )}
       {short && (
         <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl bg-rose-500/10 px-3 py-2 text-xs text-rose-700 ring-1 ring-rose-500/30 dark:text-rose-200">
           <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden />
           <span className="min-w-0 flex-1">
-            Balans çatmır: {fmtCents(charge.chargeCents)} lazımdır, balansında {fmtCents(walletCents)} var.
+            Balans çatmır: {fmtCents(charge)} lazımdır, balansında {fmtCents(walletCents)} var.
           </span>
           <Link
             href="/profile/wallet"
@@ -465,8 +690,19 @@ function CrmAutoRenewControl({
           </Link>
         </div>
       )}
-      {enabled && state?.lastError && state.lastError !== "BALANCE" && (
-        <p className="mt-2 text-xs font-semibold text-amber-700 dark:text-amber-300">{AUTO_RENEW_ERROR_NOTE[state.lastError]}</p>
+      {errorShown && !draft && (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">{AUTO_RENEW_ERROR_NOTE[errorShown]}</p>
+          {errorShown === "PRICE_UP" && cardsOn && (
+            <button
+              type="button"
+              onClick={() => openDraft()}
+              className="rounded-full bg-amber-500/15 px-3 py-1 text-xs font-black text-amber-800 transition hover:bg-amber-500/25 dark:text-amber-200"
+            >
+              Yeni məbləği təsdiqlə
+            </button>
+          )}
+        </div>
       )}
       {err && <p className="mt-2 text-xs font-semibold text-rose-600">{err}</p>}
     </div>
@@ -738,7 +974,18 @@ export default function AbunelikClient({
   const [payBanner, setPayBanner] = useState<{ kind: "ok" | "err" | "done"; text: string; txId?: string } | null>(null);
   const [focusRef, setFocusRef] = useState<string | null>(null);
   const [autoRenew, setAutoRenew] = useState<Record<string, AutoRenewState>>({});
+  const [cards, setCards] = useState<SavedCardView[]>([]);
+  const [cardReturn, setCardReturn] = useState<{ cardId: string | null; ref: string | null } | null>(null);
   const pollRef = useRef(0);
+  useEffect(() => {
+    if (data?.cards) setCards(data.cards);
+  }, [data?.cards]);
+  const reloadCards = useCallback(async () => {
+    const res = await fetch("/api/abunelik/cards", { cache: "no-store" }).catch(() => null);
+    const json = res?.ok ? await res.json().catch(() => null) : null;
+    if (json?.cards) setCards(json.cards as SavedCardView[]);
+    return (json?.cards as SavedCardView[] | undefined) ?? null;
+  }, []);
   useEffect(() => {
     if (data?.autoRenew) setAutoRenew(data.autoRenew);
   }, [data?.autoRenew]);
@@ -758,7 +1005,15 @@ export default function AbunelikClient({
     if (sp.get("giris") === "coxlu") setAmbiguous(true);
     // CRM ödəniş xatırlatmasındakı link (?uzat=<ref>) — həmin abunəliyin kartı vurğulanır
     setFocusRef(parseRenewRef(sp.get("uzat")));
-    if (odenis || sp.get("link") || sp.get("giris") || sp.get("uzat")) {
+    // Bank səhifəsindən qayıdış (kart əlavə et): ?kart=ok|xeta&c=<SavedCard.id>&uzat=<ref>
+    const kart = sp.get("kart");
+    if (kart === "ok") {
+      setCardReturn({ cardId: sp.get("c"), ref: parseRenewRef(sp.get("uzat")) });
+      setPayBanner({ kind: "done", text: "Kart əlavə olundu. Avtomatik uzatma üçün aşağıda təsdiqlə." });
+    } else if (kart === "xeta") {
+      setPayBanner({ kind: "err", text: "Kart əlavə olunmadı. Bank təsdiqi alınmayıbsa yenidən cəhd et — pul tutulmayıb." });
+    }
+    if (odenis || kart || sp.get("link") || sp.get("giris") || sp.get("uzat")) {
       window.history.replaceState(null, "", window.location.pathname);
     }
   }, []);
@@ -794,6 +1049,38 @@ export default function AbunelikClient({
   useEffect(() => {
     if (phase === "list") void load();
   }, [phase, load]);
+
+  // Bankdan qayıdanda kart bir neçə saniyə "gözlənilir" ola bilər (callback gecikir) — 3 san. ara ilə yoxla.
+  useEffect(() => {
+    if (phase !== "list" || !cardReturn?.cardId || !data?.cardsEnabled) return;
+    let tries = 0;
+    let stop = false;
+    const tick = async () => {
+      const list = await reloadCards();
+      const c = list?.find((x) => x.id === cardReturn.cardId);
+      if (stop || (c && c.status !== "PENDING") || ++tries >= 8) {
+        if (!stop && c?.status !== "ACTIVE") {
+          setPayBanner({ kind: "err", text: "Kartın bank təsdiqi hələ gəlməyib. Bir az sonra səhifəni yenilə." });
+        }
+        return;
+      }
+      setTimeout(() => void tick(), 3000);
+    };
+    void tick();
+    return () => {
+      stop = true;
+    };
+  }, [phase, cardReturn, data?.cardsEnabled, reloadCards]);
+  const savedCardsState = useMemo<SavedCardsState>(
+    () => ({
+      enabled: !!data?.cardsEnabled,
+      cards,
+      preferredCardId: cardReturn?.cardId ?? null,
+      returnRef: cardReturn?.ref ?? null,
+      reload: () => void load(true),
+    }),
+    [data?.cardsEnabled, cards, cardReturn, load],
+  );
 
   // Ödənişdən sonra nəticəni izlə (5 san., ən çox 12 dəfə)
   useEffect(() => {
@@ -1066,6 +1353,7 @@ export default function AbunelikClient({
 
   // ── Siyahı ──
   return (
+    <SavedCardsContext.Provider value={savedCardsState}>
     <div className="space-y-4">
       {/* Profildə ayrıca başlıq yoxdur — kartlar səhifənin "Abunəliklərim" siyahısının davamıdır. */}
       {isProfile ? (
@@ -1137,6 +1425,9 @@ export default function AbunelikClient({
           </button>
         </span>
       </div>
+
+      {isProfile && data && <SavedCardsPanel />}
     </div>
+    </SavedCardsContext.Provider>
   );
 }

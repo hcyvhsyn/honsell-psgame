@@ -20,7 +20,7 @@ export const metadata: Metadata = {
   },
 };
 
-const updatedAt = "12 may 2026";
+const updatedAt = "30 noyabr 2026";
 
 const sections = [
   {
@@ -39,6 +39,15 @@ const sections = [
       "Hesab balansı, cashback, referal və istifadəçi dəstəyini idarə etmək.",
       "Fırıldaqçılıq, icazəsiz giriş və texniki problemlərin qarşısını almaq.",
       "Sayt performansını, məhsul seçimini və istifadəçi təcrübəsini yaxşılaşdırmaq.",
+    ],
+  },
+  {
+    title: "Yadda saxlanmış kartlar və avtomatik ödəniş",
+    items: [
+      "Kartı avtomatik uzatma üçün yadda saxlasanız, kart məlumatları ödəniş tərəfdaşımız Epoint-in sistemində saxlanılır. Honsell kart nömrəsini, CVV kodunu və son istifadə tarixini görmür və saxlamır.",
+      "Bizdə yalnız Epoint-in kart identifikatoru, maskalanmış nömrə (ilk 6 və son 4 rəqəm), kartın adı, kartdan edilən ödənişlərin tarixçəsi və razılıq qeydləri (razılıq anı, mətn versiyası, IP ünvanı, brauzer) saxlanılır.",
+      "Bu məlumatlar yalnız sizin razılıq verdiyiniz avtomatik ödənişləri həyata keçirmək, bildiriş göndərmək və mübahisəli halları araşdırmaq üçün istifadə olunur.",
+      "Kartı istənilən vaxt Profil → Abunəliklərim → Kartlarım bölməsindən silə bilərsiniz — silinən kart bir daha istifadə olunmur. Ətraflı: Avtomatik ödəniş şərtləri (/avtomatik-odenis-sertleri).",
     ],
   },
   {
@@ -89,7 +98,8 @@ export default function PrivacyPolicyPage() {
           <h2 className="mt-4 text-lg font-bold text-white">Kart məlumatları</h2>
           <p className="mt-2 text-sm leading-6 text-zinc-400">
             Kart ödənişləri ödəniş tərəfdaşı tərəfindən emal olunur. Honsell tam kart nömrəsini
-            və CVV məlumatını öz sistemində saxlamır.
+            və CVV məlumatını öz sistemində saxlamır — yadda saxlanmış kartdan yalnız maskalanmış
+            nömrə və ödəniş sisteminin identifikatoru bizdə qalır.
           </p>
         </article>
         <article className="rounded-2xl border border-white/10 bg-white/[0.035] p-5">

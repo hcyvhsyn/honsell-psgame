@@ -27,7 +27,7 @@ export const metadata: Metadata = {
   },
 };
 
-const updatedAt = "9 iyun 2026";
+const updatedAt = "30 noyabr 2026";
 
 const sections = [
   {
@@ -46,6 +46,14 @@ const sections = [
       "Oyun hesaba çatdırıldıqdan sonra kod və ya məzmun artıq istifadə olunmuş sayılır.",
       "Biz bu məhsulları sizin adınıza əldə edirik, ona görə də satış tamamlandıqdan sonra ləğv edilə bilmir.",
       "Bu qayda bütün rəqəmsal mağazalar üçün ümumi sənaye standartıdır.",
+    ],
+  },
+  {
+    title: "Avtomatik uzatma (balans və ya yadda saxlanmış kart)",
+    items: [
+      "Avtomatik tutulmuş ödənişlə abunəlik uzadıla bilməyibsə, məbləğ tam qaytarılır.",
+      "Avtomatik ödənişdən sonra abunəliyin əvvəlki bitmə tarixinə qədər (yeni müddət başlamamış) müraciət etsəniz, uzatma ləğv edilir və ödəniş tam qaytarılır.",
+      "Yeni müddət başladıqdan sonra uzatma digər rəqəmsal xidmətlər kimi geri qaytarılmır. Ətraflı: Avtomatik ödəniş şərtləri (/avtomatik-odenis-sertleri).",
     ],
   },
   {
