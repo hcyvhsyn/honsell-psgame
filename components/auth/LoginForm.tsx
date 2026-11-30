@@ -13,12 +13,14 @@ import {
   KeyRound,
   Mail,
   MessageCircle,
-  Phone,
   ShieldCheck,
   Sparkles,
   Zap,
 } from "lucide-react";
 import TurnstileWidget from "@/components/auth/TurnstileWidget";
+import { PhoneField } from "@/components/auth/PhoneCountryField";
+import type { CountryCode } from "@/lib/countryCodes";
+import { composePhone, DEFAULT_PHONE_COUNTRY } from "@/lib/phoneCountry";
 
 type LoginFormVariant = "card" | "page";
 type Mode = "phone" | "code" | "email";
@@ -45,6 +47,9 @@ export default function LoginForm({
   const isPage = variant === "page";
   const [mode, setMode] = useState<Mode>("phone");
   const [phone, setPhone] = useState("");
+  // Nömrə HƏMİŞƏ ölkə kodu ilə gedir (default +994) — seçici + yerli hissə → `composePhone`.
+  const [country, setCountry] = useState<CountryCode>(DEFAULT_PHONE_COUNTRY);
+  const fullPhone = composePhone(country, phone);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -52,7 +57,7 @@ export default function LoginForm({
   const [error, setError] = useState<string | null>(null);
   const [hint, setHint] = useState<"noPassword" | "unverified" | null>(null);
 
-  const forgotHref = `/forgot-password${mode === "phone" && phone.trim() ? `?phone=${encodeURIComponent(phone.trim())}` : ""}`;
+  const forgotHref = `/forgot-password${mode === "phone" && fullPhone ? `?phone=${encodeURIComponent(fullPhone)}` : ""}`;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -63,7 +68,7 @@ export default function LoginForm({
     const res = await fetch("/api/auth/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(mode === "phone" ? { phone, password } : { email, password }),
+      body: JSON.stringify(mode === "phone" ? { phone: fullPhone, password } : { email, password }),
     });
     const data = await res.json().catch(() => ({}));
 
@@ -146,6 +151,8 @@ export default function LoginForm({
           isPage={isPage}
           phone={phone}
           onPhoneChange={setPhone}
+          country={country}
+          onCountryChange={setCountry}
           onLoggedIn={() => {
             if (onSuccess) onSuccess();
             else window.location.href = next;
@@ -156,16 +163,12 @@ export default function LoginForm({
       ) : (
       <form onSubmit={submit} className={isPage ? "space-y-3" : "space-y-2.5"}>
         {mode === "phone" ? (
-          <Field
-            isPage={isPage}
-            icon={<Phone className="h-5 w-5" />}
-            type="tel"
-            inputMode="tel"
-            placeholder="WhatsApp nömrəsi (050 123 45 67)"
+          <PhoneField
+            variant={isPage ? "page" : "card"}
+            country={country}
+            onCountryChange={setCountry}
             value={phone}
             onChange={setPhone}
-            autoComplete="tel"
-            required
           />
         ) : (
           <Field
@@ -331,6 +334,8 @@ function CodeLogin({
   isPage,
   phone,
   onPhoneChange,
+  country,
+  onCountryChange,
   onLoggedIn,
   onUsePassword,
   linkCls,
@@ -338,6 +343,8 @@ function CodeLogin({
   isPage: boolean;
   phone: string;
   onPhoneChange: (v: string) => void;
+  country: CountryCode;
+  onCountryChange: (c: CountryCode) => void;
   onLoggedIn: () => void;
   onUsePassword: () => void;
   linkCls: string;
@@ -349,6 +356,7 @@ function CodeLogin({
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [resendIn, setResendIn] = useState(0);
+  const fullPhone = composePhone(country, phone);
 
   useEffect(() => {
     if (resendIn <= 0) return;
@@ -369,7 +377,7 @@ function CodeLogin({
     const res = await fetch("/api/auth/phone-login/send", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone, captchaToken, resend }),
+      body: JSON.stringify({ phone: fullPhone, captchaToken, resend }),
     });
     const data = await res.json().catch(() => ({}));
     setBusy(false);
@@ -380,7 +388,7 @@ function CodeLogin({
     }
     setStep("code");
     setCode("");
-    setInfo(`${phone.trim()} nömrəsinə WhatsApp ilə 6 rəqəmli kod göndərildi (${data.expiresInMinutes ?? 10} dəqiqə etibarlıdır).`);
+    setInfo(`${fullPhone} nömrəsinə WhatsApp ilə 6 rəqəmli kod göndərildi (${data.expiresInMinutes ?? 10} dəqiqə etibarlıdır).`);
     setResendIn(data.resendInSeconds ?? 45);
   }
 
@@ -391,7 +399,7 @@ function CodeLogin({
     const res = await fetch("/api/auth/phone-login/verify", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone, code }),
+      body: JSON.stringify({ phone: fullPhone, code }),
     });
     const data = await res.json().catch(() => ({}));
     if (res.ok) {
@@ -420,19 +428,15 @@ function CodeLogin({
   if (step === "phone") {
     return (
       <form onSubmit={sendCode} className={isPage ? "space-y-3" : "space-y-2.5"}>
-        <Field
-          isPage={isPage}
-          icon={<Phone className="h-5 w-5" />}
-          type="tel"
-          inputMode="tel"
-          placeholder="WhatsApp nömrəsi (050 123 45 67)"
+        <PhoneField
+          variant={isPage ? "page" : "card"}
+          country={country}
+          onCountryChange={onCountryChange}
           value={phone}
           onChange={onPhoneChange}
-          autoComplete="tel"
-          required
         />
         <p className={`text-xs ${mutedCls}`}>
-          6 rəqəmli kod bu nömrənin WhatsApp-ına gələcək. Xarici nömrəni + və ölkə kodu ilə yaz.
+          6 rəqəmli kod bu nömrənin WhatsApp-ına gələcək. Ölkə kodunu soldan seç.
         </p>
         <div className="flex justify-center pt-1">
           <TurnstileWidget onToken={setCaptchaToken} action="phone-login" />

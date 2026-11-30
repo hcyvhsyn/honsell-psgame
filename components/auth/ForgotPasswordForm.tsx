@@ -11,13 +11,15 @@ import {
   KeyRound,
   Mail,
   MessageCircle,
-  Phone,
   RefreshCw,
   ShieldCheck,
   Sparkles,
   Zap,
 } from "lucide-react";
 import TurnstileWidget from "@/components/auth/TurnstileWidget";
+import { PhoneField } from "@/components/auth/PhoneCountryField";
+import type { CountryCode } from "@/lib/countryCodes";
+import { composePhone, splitPhone } from "@/lib/phoneCountry";
 
 type Step = "email" | "reset";
 
@@ -61,7 +63,10 @@ export default function ForgotPasswordForm({
   // 2026-11: əsas kanal WhatsApp (giriş nömrə ilədir); e-poçt yalnız köhnə hesablar üçün.
   const [channel, setChannel] = useState<Channel>(initialEmail ? "email" : "whatsapp");
   const [email, setEmail] = useState(initialEmail);
-  const [phone, setPhone] = useState(initialPhone);
+  // Nömrə HƏMİŞƏ ölkə kodu ilə: `?phone=+994…` gəlirsə seçici + yerli hissəyə bölünür.
+  const [country, setCountry] = useState<CountryCode>(() => splitPhone(initialPhone).country);
+  const [phone, setPhone] = useState(() => splitPhone(initialPhone).local);
+  const fullPhone = composePhone(country, phone);
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -78,12 +83,12 @@ export default function ForgotPasswordForm({
    */
   function identifierPayload() {
     return channel === "whatsapp"
-      ? { channel: "whatsapp" as const, phone }
+      ? { channel: "whatsapp" as const, phone: fullPhone }
       : { channel: "email" as const, email };
   }
 
   /** İstifadəçiyə göstərilən hədəf — kodu nerede axtaracağını bilsin. */
-  const destination = channel === "whatsapp" ? phone : email;
+  const destination = channel === "whatsapp" ? fullPhone : email;
 
   useEffect(() => {
     if (resendIn <= 0) return;
@@ -189,6 +194,8 @@ export default function ForgotPasswordForm({
           channel={channel}
           email={email}
           phone={phone}
+          country={country}
+          onCountryChange={setCountry}
           error={error}
           onChannelChange={(c) => {
             setChannel(c);
@@ -236,6 +243,8 @@ function EmailStep({
   channel,
   email,
   phone,
+  country,
+  onCountryChange,
   error,
   onChannelChange,
   onEmailChange,
@@ -249,6 +258,8 @@ function EmailStep({
   channel: Channel;
   email: string;
   phone: string;
+  country: CountryCode;
+  onCountryChange: (c: CountryCode) => void;
   error: string | null;
   onChannelChange: (value: Channel) => void;
   onEmailChange: (value: string) => void;
@@ -309,22 +320,19 @@ function EmailStep({
             required
           />
         ) : (
-          <Field
-            isPage={isPage}
-            icon={<Phone className="h-5 w-5" />}
-            type="tel"
-            placeholder="WhatsApp nömrəsi (050 123 45 67)"
+          <PhoneField
+            variant={isPage ? "page" : "card"}
+            country={country}
+            onCountryChange={onCountryChange}
             value={phone}
             onChange={onPhoneChange}
-            autoComplete="tel"
-            required
           />
         )}
 
         <p className={`text-xs ${isPage ? "text-white/48" : "text-zinc-500"}`}>
           {channel === "email"
             ? "Köhnə (e-poçtla açılmış) hesablar üçün — 6 rəqəmli kod e-poçt ünvanına göndərilir."
-            : "6 rəqəmli kod bu WhatsApp nömrəsinə göndərilir. Xarici nömrəni + və ölkə kodu ilə yaz."}
+            : "6 rəqəmli kod bu WhatsApp nömrəsinə göndərilir. Ölkə kodunu soldan seç."}
         </p>
 
         <div className="flex justify-center pt-1">
