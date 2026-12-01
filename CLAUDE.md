@@ -1333,6 +1333,22 @@ daxil olmuş istifadəçini profilə yönləndirir. Giriş səhifəsində "Whats
   Link/OTP açarı `ABUNELIK_COOKIE_SECRET`, yoxdursa `DATABASE_URL`-dən törədilir. Lokal: `ABUNELIK_OTP_DEV_ECHO=1`
   (kod log-a), `EPOINT_MOCK=1` (Epoint-ə getmir) — hər ikisi production-da işləmir.
 
+# Bildirişlər — header 🔔 (2026-11-30)
+
+Daxil olmuş istifadəçiyə header-də zəng ([NotificationBell](components/notifications/NotificationBell.tsx)): **Netflix kodları**
+(canlı, kopyalanır, geri sayım), abunəlik **bitir** (≤3 gün) / **bitdi** (son 7 gün), ortaq hesabın **şifrəsi dəyişdi**
+(səbəb ilə), saytdan **yeniləmə uzadıldı / uzadılmadı**, saytdan alınan abunəliyin (PS Plus…) bitməsi.
+
+- **Ayrıca bildiriş cədvəli YOXDUR** — siyahı hər sorğuda mövcud datadan qurulur: [lib/notifications/shared.ts](lib/notifications/shared.ts)
+  (saf, `npm run test:notifications`) + [server.ts](lib/notifications/server.ts) (CRM `customer-subscriptions` 3 dəq.,
+  `netflix-codes` 10 san. proses keşi; CRM xətası paneli sındırmır). Oxunmamış = `at > User.notificationsReadAt`; panel
+  açılanda `POST /api/notifications/read`. Id-lər sabitdir (`exp:<ref>:<endDate>`, `nfx:<id>`…) — yeni bildiriş növü
+  əlavə edəndə də sabit id + sabit `at` ver, yoxsa hər sorğuda "yeni" görünər.
+- CRM datası yalnız `verifiedPhone` (təzə) ilə — təsdiq yoxdursa tək "Nömrəni təsdiqlə" bildirişi (oxunmamışa sayılmır).
+- Sorğu yalnız görünən tabda: panel açıqkən 5 san., aktiv Netflix otağı olana 15 san., qalanına 60 san. Yeni Netflix
+  kodu gələndə brauzer icazə veribsə sistem bildirişi (`Notification` API — tab açıq olmalıdır; Web Push qurulmayıb).
+- Link müştəriyə getmir, yalnız kod (CRM qaydası). Bildiriş linkləri `/profile/abunelikler?uzat=<ref>` — kart vurğulanır.
+
 # PS Store skreypi — concept ↔ SKU (ƏN VACİB TƏLƏ)
 
 PS Store iki fərqli obyekt qaytarır və skreyperin **hər iki mənbəyi** var:

@@ -36,6 +36,7 @@ import {
   X,
 } from "lucide-react";
 import CartIndicator from "./CartIndicator";
+import NotificationBell from "./notifications/NotificationBell";
 import Logo from "./Logo";
 import NavSearch from "./NavSearch";
 import { useSession } from "./SessionProvider";
@@ -275,6 +276,8 @@ export default function SiteHeader({
                   <Moon className="h-5 w-5 text-violet-500" />
                 )}
               </button>
+              {/* 🔔 yalnız daxil olmuş istifadəçiyə — Netflix kodları, abunəlik xəbərdarlıqları */}
+              {!sessionLoading && user && <NotificationBell />}
               <CartIndicator />
 
               {sessionLoading ? (

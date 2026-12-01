@@ -44,6 +44,8 @@ model User {
   // giriş məlumatları) YALNIZ bu sahə ilə çəkilir (lib/abunelik/session.ts → resolveVerifiedPhone).
   verifiedPhone   String?
   phoneVerifiedAt DateTime?
+  /// Header 🔔: bu andan sonrakı bildirişlər oxunmamışdır (lib/notifications/shared.ts)
+  notificationsReadAt DateTime?
 
   otpCode       String?
   otpExpiresAt  DateTime?
