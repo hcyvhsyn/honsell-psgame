@@ -4,6 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import Link from "next/link";
 import { AlertTriangle, CalendarClock, Check, ChevronDown, Copy, Eye, EyeOff, KeyRound, Loader2, Receipt, RefreshCw } from "lucide-react";
 import TurnstileWidget from "@/components/auth/TurnstileWidget";
+import { PhoneField } from "@/components/auth/PhoneCountryField";
+import type { CountryCode } from "@/lib/countryCodes";
+import { composePhone, splitPhone } from "@/lib/phoneCountry";
 import { NetflixCodesBox } from "@/components/abunelik/NetflixCodesBox";
 import { renewalCharge } from "@/lib/abunelik/charge";
 import { parseRenewRef } from "@/lib/abunelik/renewRef";
@@ -959,7 +962,10 @@ export default function AbunelikClient({
 }) {
   const isProfile = mode === "profile";
   const [phase, setPhase] = useState<"phone" | "code" | "list">(isProfile && initialVerified ? "list" : "phone");
-  const [phone, setPhone] = useState(defaultPhone);
+  // Nömrə HƏMİŞƏ ölkə kodu ilə gedir (default +994) — seçici + yerli hissə → `composePhone`.
+  const [country, setCountry] = useState<CountryCode>(() => splitPhone(defaultPhone).country);
+  const [phone, setPhone] = useState(() => splitPhone(defaultPhone).local);
+  const fullPhone = composePhone(country, phone);
   const [code, setCode] = useState("");
   const [captcha, setCaptcha] = useState("");
   const [busy, setBusy] = useState(false);
@@ -1115,7 +1121,7 @@ export default function AbunelikClient({
       const res = await fetch("/api/abunelik/otp/send", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone, turnstileToken: captcha }),
+        body: JSON.stringify({ phone: fullPhone, turnstileToken: captcha }),
       });
       const json = await res.json().catch(() => null);
       if (!res.ok) {
@@ -1138,7 +1144,7 @@ export default function AbunelikClient({
       const res = await fetch("/api/abunelik/otp/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone, code, attach: isProfile }),
+        body: JSON.stringify({ phone: fullPhone, code, attach: isProfile }),
       });
       const json = await res.json().catch(() => null);
       if (!res.ok) {
@@ -1249,23 +1255,11 @@ export default function AbunelikClient({
               void sendCode();
             }}
           >
-            <label className="block text-sm font-semibold" htmlFor="abunelik-phone">
-              WhatsApp nömrən
-            </label>
-            <input
-              id="abunelik-phone"
-              className={input}
-              type="tel"
-              inputMode="tel"
-              autoComplete="tel"
-              placeholder="050 123 45 67"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              required
-            />
+            <p className="text-sm font-semibold">WhatsApp nömrən</p>
+            <PhoneField country={country} onCountryChange={setCountry} value={phone} onChange={setPhone} />
             <TurnstileWidget onToken={setCaptcha} action="abunelik" />
             {error && <p className="text-sm text-rose-600">{error}</p>}
-            <button type="submit" disabled={busy || phone.replace(/\D/g, "").length < 9} className={primaryBtn}>
+            <button type="submit" disabled={busy || fullPhone.replace(/\D/g, "").length < 10} className={primaryBtn}>
               {busy && <Loader2 className="h-4 w-4 animate-spin" />} Kod göndər
             </button>
             <p className="text-xs text-zinc-500">Kod bizimlə yazışdığın WhatsApp nömrəsinə gələcək.</p>

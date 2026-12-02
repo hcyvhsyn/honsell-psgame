@@ -3,6 +3,9 @@
 import { useEffect, useState } from "react";
 import { Loader2, MessageCircle, ShieldCheck } from "lucide-react";
 import { clearCachedSession } from "@/components/SessionProvider";
+import { PhoneField } from "@/components/auth/PhoneCountryField";
+import type { CountryCode } from "@/lib/countryCodes";
+import { composePhone, splitPhone } from "@/lib/phoneCountry";
 
 const input =
   "h-12 w-full rounded-xl border border-zinc-300 bg-white px-4 text-base outline-none transition focus:border-violet-500 focus:ring-2 focus:ring-violet-500/30 dark:border-white/10 dark:bg-zinc-900";
@@ -21,7 +24,10 @@ export default function PhoneVerifyClient({
   verifiedPhone: string | null;
 }) {
   const [step, setStep] = useState<"phone" | "code">("phone");
-  const [phone, setPhone] = useState(defaultPhone);
+  // Nömrə HƏMİŞƏ ölkə kodu ilə gedir (default +994) — seçici + yerli hissə → `composePhone`.
+  const [country, setCountry] = useState<CountryCode>(() => splitPhone(defaultPhone).country);
+  const [phone, setPhone] = useState(() => splitPhone(defaultPhone).local);
+  const fullPhone = composePhone(country, phone);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,7 +48,7 @@ export default function PhoneVerifyClient({
     const res = await fetch("/api/auth/phone/send", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone }),
+      body: JSON.stringify({ phone: fullPhone }),
     });
     const data = await res.json().catch(() => ({}));
     setBusy(false);
@@ -53,7 +59,7 @@ export default function PhoneVerifyClient({
     }
     setStep("code");
     setCode("");
-    setInfo(`${phone} nömrəsinə WhatsApp ilə 6 rəqəmli kod göndərdik (${data.expiresInMinutes ?? 10} dəqiqə etibarlıdır).`);
+    setInfo(`${fullPhone} nömrəsinə WhatsApp ilə 6 rəqəmli kod göndərdik (${data.expiresInMinutes ?? 10} dəqiqə etibarlıdır).`);
     setResendIn(data.resendInSeconds ?? 45);
   }
 
@@ -64,7 +70,7 @@ export default function PhoneVerifyClient({
     const res = await fetch("/api/auth/phone/verify", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone, code }),
+      body: JSON.stringify({ phone: fullPhone, code }),
     });
     const data = await res.json().catch(() => ({}));
     if (res.ok) {
@@ -98,20 +104,10 @@ export default function PhoneVerifyClient({
 
       {step === "phone" ? (
         <form onSubmit={sendCode} className="mt-5 space-y-3">
-          <label className="block">
+          <div>
             <span className="mb-1 block text-xs font-semibold text-zinc-600 dark:text-zinc-400">WhatsApp nömrəsi</span>
-            <input
-              type="tel"
-              inputMode="tel"
-              autoComplete="tel"
-              required
-              placeholder="050 123 45 67"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              className={input}
-            />
-            <span className="mt-1 block text-[11px] text-zinc-500">Xarici nömrəni + və ölkə kodu ilə yaz.</span>
-          </label>
+            <PhoneField country={country} onCountryChange={setCountry} value={phone} onChange={setPhone} />
+          </div>
           <button type="submit" disabled={busy || resendIn > 0} className={primaryBtn}>
             {busy && <Loader2 className="h-4 w-4 animate-spin" />}
             {resendIn > 0 ? `${resendIn} san. sonra` : "WhatsApp-a kod göndər"}

@@ -1198,6 +1198,7 @@ tipini ([psCustomer/lib/honsell-store.ts](../psCustomer/lib/honsell-store.ts)) d
 - **Məcburi nömrə (gate):** `verifiedPhone` yoxdursa (admin istisna) — login cavabı `needsPhoneVerification` →
   `/nomre-tesdiqi?next=`; `app/profile/layout.tsx` yönləndirir; `/api/cart/checkout` 403 `PHONE_UNVERIFIED` (CartView
   yönləndirir). Təsdiqdə nömrə başqa tamamlanmış hesabın **sübut olunmuş** nömrəsidirsə bağlanmır ("bir nömrə = bir hesab").
+- ⛔ **Müştəridən nömrə HƏMİŞƏ ölkə kodu ilə istənilir** (2026-12): yalnız `PhoneField` / `CountryCodePicker` ([PhoneCountryField](components/auth/PhoneCountryField.tsx)) + `composePhone` (default +994). Çılpaq `<input type="tel">` yazma. İşlədən yerlər: login, qeydiyyat, şifrə bərpası, `/abunelik` + Abunəliklərim, `/nomre-tesdiqi`, səbətdə "dosta hədiyyə kodu".
 - Profil ayarlarında nömrə **kilidlidir** (`/api/profile/me` `phone` qəbul etmir) — dəyişmək `/nomre-tesdiqi?deyis=1`.
 - "Yenidən göndər" captcha-sız işləyir yalnız bu IP-dən son 15 dəqiqədə həmin nömrəyə kod getmişsə (`hasRecentOtp`) —
   Turnstile tokeni birdəfəlikdir. Lokal test: `ABUNELIK_OTP_DEV_ECHO=1` (kod log-a: `[otp:SIGNUP] +994… → 123456`).

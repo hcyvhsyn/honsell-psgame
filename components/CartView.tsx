@@ -43,6 +43,9 @@ import {
   validateServiceBundleMemberDetails,
 } from "@/lib/serviceBundleShared";
 import EpointWidgetModal from "@/components/EpointWidgetModal";
+import { CountryCodePicker } from "@/components/auth/PhoneCountryField";
+import type { CountryCode } from "@/lib/countryCodes";
+import { composePhone, DEFAULT_PHONE_COUNTRY } from "@/lib/phoneCountry";
 import ReferralShareButtons from "@/components/ReferralShareButtons";
 import { Share2 } from "lucide-react";
 
@@ -1238,6 +1241,7 @@ function GiftDeliveryCard({
 }) {
   const [phase, setPhase] = useState<"idle" | "input" | "sending" | "sent">("idle");
   const [phone, setPhone] = useState("");
+  const [country, setCountry] = useState<CountryCode>(DEFAULT_PHONE_COUNTRY);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -1262,7 +1266,7 @@ function GiftDeliveryCard({
       const res = await fetch("/api/gifts/send-whatsapp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code, phone: phone.trim() }),
+        body: JSON.stringify({ code, phone: composePhone(country, phone) }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data?.ok) {
@@ -1272,7 +1276,7 @@ function GiftDeliveryCard({
         window.open(data.waLink, "_blank", "noopener,noreferrer");
         setPhase("sent");
       } else if (data?.reason === "INVALID_PHONE") {
-        setError("Nömrə düzgün deyil. Beynəlxalq formatda yaz, məs: +99450...");
+        setError("Nömrə düzgün deyil. Ölkə kodunu və nömrəni yoxla.");
         setPhase("input");
       } else {
         setError("Göndərilmədi. Nömrəni yoxlayıb yenidən cəhd et.");
@@ -1305,15 +1309,19 @@ function GiftDeliveryCard({
         </div>
       ) : phase === "input" || phase === "sending" ? (
         <div className="mt-2.5 space-y-2">
-          <input
-            type="tel"
-            inputMode="tel"
-            autoFocus
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            placeholder="Dostunun WhatsApp nömrəsi (+99450...)"
-            className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-sm text-white outline-none focus:border-fuchsia-500/60"
-          />
+          <div className="flex items-center rounded-lg border border-zinc-800 bg-zinc-950 focus-within:border-fuchsia-500/60">
+            <CountryCodePicker variant="page" value={country} onChange={setCountry} />
+            <span className="mx-1 h-5 w-px shrink-0 bg-white/15" />
+            <input
+              type="tel"
+              inputMode="tel"
+              autoFocus
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="Dostunun WhatsApp nömrəsi"
+              className="min-w-0 flex-1 bg-transparent px-2 py-2 text-sm text-white outline-none"
+            />
+          </div>
           {error ? <p className="text-[11px] text-rose-300">{error}</p> : null}
           <div className="flex gap-2">
             <button
