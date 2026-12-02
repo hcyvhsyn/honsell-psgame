@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { SITE_NAME } from "@/lib/site";
@@ -14,6 +15,7 @@ import {
 } from "@/lib/streamingPlatforms";
 import { isValidSpotifyPlanTier } from "@/lib/platformSubscriptions";
 import { crmRenewalHintCents } from "@/lib/crmSubscriptionPrice";
+import styles from "@/components/SpotifyPlanPicker.module.css";
 
 export const revalidate = 1800;
 
@@ -22,16 +24,16 @@ type Params = { slug: string };
 const SPOTIFY_SLUG = "spotify-premium";
 const SPOTIFY_CANONICAL = "https://www.honsell.site/music/spotify-premium";
 // Brend sonluğunu layout-un `title.template`-i əlavə edir.
-const SPOTIFY_SEO_TITLE = "Spotify Premium 1 aylıq";
+const SPOTIFY_SEO_TITLE = "Spotify Premium — planlar və qiymətlər";
 const SPOTIFY_SEO_DESCRIPTION =
-  "Spotify Premium Individual paketini 1 aylıq aktiv edin. Reklamsız musiqi, offline dinləmə, limitsiz keçid və sürətli qoşulma. Honsell Store ilə rahat sifariş.";
-const SPOTIFY_H1 = "Spotify Premium 1 aylıq — öz hesabına sürətli qoşulma";
-const SPOTIFY_INTRO =
-  "Spotify Premium Individual paketini öz hesabına qoşaraq reklamsız musiqi, offline dinləmə və limitsiz keçid imkanlarından istifadə et.";
-const SPOTIFY_HERO_ALT = "Spotify Premium 1 aylıq Honsell Store";
+  "Spotify Premium planını və müddətini seç. Individual, Duo və Family planları ilə reklamsız musiqi, offline dinləmə və limitsiz keçid. Honsell Store ilə rahat sifariş.";
 
 /** FAQ — həm görünən bölmə, həm də FAQPage JSON-LD üçün tək mənbə. */
 const SPOTIFY_FAQ: Array<{ q: string; a: string }> = [
+  {
+    q: "Sifarişi necə tamamlayım?",
+    a: "Planı və müddəti seç, “Davam et” düyməsinə bas və hesab məlumatlarını daxil et. Bundan sonra paketi səbətə əlavə edib ödənişi tamamla. Mövcud hesabın yoxdursa, yeni hesab yaratmaq seçimini istifadə edə bilərsən.",
+  },
   {
     q: "Spotify Premium necə qoşulur?",
     a: "Spotify Premium öz hesabına xarici region (Nigeriya/Misir) üzərindən aktivləşdirilir. Hesab məlumatlarını daxil edirsən, ödənişi tamamlayırsan və Premium statusu mövcud hesabına əlavə olunur — yeni hesab açmağa ehtiyac yoxdur.",
@@ -46,11 +48,11 @@ const SPOTIFY_FAQ: Array<{ q: string; a: string }> = [
   },
   {
     q: "Premium dayansa nə olur?",
-    a: "Premium statusu xarici region üzərindən aktiv edildiyi üçün nadir hallarda platforma tərəfindən dəyişdirilə bilər. Bu, Honsell Store-un nəzarətində olmayan haldır; məhz buna görə hazırda yalnız 1 aylıq paket təqdim olunur ki, riskin minimal olsun.",
+    a: "Premium statusu xarici region üzərindən aktiv edildiyi üçün platforma tərəfindən dəyişdirilə və ya dayandırıla bilər. Bu, Honsell Store-un nəzarətində olmayan haldır. Sifarişdən əvvəl seçdiyin paketin istifadə şərtlərini oxu.",
   },
   {
-    q: "Niyə yalnız 1 aylıq paket var?",
-    a: "Uzunmüddətli paketlərdə region siyasəti dəyişə biləcəyi üçün şəffaflıq naminə yalnız 1 aylıq paket təklif edirik. Beləliklə hər ay statusu rahat yeniləyə bilərsən.",
+    q: "Hansı müddəti seçə bilərəm?",
+    a: "Seçdiyin plan üçün hazırda satışda olan müddətlər “Müddətini seç” bölməsində göstərilir. Qiymət bütün müddət və plandakı hesabların hamısı üçündür; aylıq ekvivalent ayrıca qeyd olunur.",
   },
   {
     q: "Spotify Premium Individual nədir?",
@@ -184,20 +186,19 @@ export default async function MusicServicePage({
         </nav>
 
         <section className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-10 lg:px-8">
-          <SpotifyPlanPicker
-            products={planProducts}
-            service={{
-              code: svc.code,
-              slug: svc.slug,
-              label: svc.label,
-              tagline: svc.tagline,
-              description: svc.description,
-              heroImageUrl: svc.heroImageUrl ?? null,
-            }}
-            seoHeading={isSpotify ? SPOTIFY_H1 : undefined}
-            seoIntro={isSpotify ? SPOTIFY_INTRO : undefined}
-            heroAlt={isSpotify ? SPOTIFY_HERO_ALT : undefined}
-          />
+          <Suspense fallback={<div className={`${styles.theme} ${styles.loading}`} role="status">Premium planları yüklənir…</div>}>
+            <SpotifyPlanPicker
+              products={planProducts}
+              service={{
+                code: svc.code,
+                slug: svc.slug,
+                label: svc.label,
+                tagline: svc.tagline,
+                description: svc.description,
+                heroImageUrl: svc.heroImageUrl ?? null,
+              }}
+            />
+          </Suspense>
         </section>
 
         {isSpotify && <SpotifySeoContent />}
@@ -256,73 +257,20 @@ function SpotifySeoJsonLd() {
   );
 }
 
-/**
- * Spotify Premium üçün açar söz zəngin SEO məzmunu (paket, vacib məlumat,
- * sifariş addımları, FAQ). Server-rendered — interaktiv səbət axınına toxunmur,
- * mövcud yaşıl dizayn sistemindən istifadə edir. Yalnız H2/H3 başlıqlar.
- */
+/** Server-rendered answers share their content with FAQPage structured data. */
 function SpotifySeoContent() {
-  // Addımlar real alış axınıdır (səbət → ödəniş). Əvvəl burada "WhatsApp ilə bizə yazın"
-  // yazılırdı və ayrıca "WhatsApp ilə sifariş et" düyməli ikinci paket kartı var idi — müştəri
-  // iki alış yolu arasında çaşırdı (2026-11-də çıxarılıb).
-  const steps = [
-    "Yuxarıda planı seç və səbətə əlavə et.",
-    "Spotify hesabının e-poçt və şifrəsini daxil et.",
-    "Ödənişi tamamla.",
-    "Ortalama 1 saat ərzində Premium aktivləşir.",
-  ];
-
   return (
-    <section className="mx-auto max-w-7xl px-4 pb-16 sm:px-6 lg:px-8">
-      <div className="grid gap-6">
-        {/* Vacib məlumat bölməsi */}
-        <div className="rounded-lg border border-amber-300/25 bg-zinc-900 p-6 sm:p-7">
-          <h2 className="text-2xl font-black text-amber-700 dark:text-amber-200">Vacib məlumat</h2>
-          <p className="mt-3 text-sm leading-relaxed text-amber-700 dark:text-amber-100">
-            Spotify Premium hesabına xarici region üzərindən aktiv edilir.
-            Aktivləşmə tamamlandıqdan sonra aldığın müddət hesabına əlavə
-            olunur. Premium statusunun platforma tərəfindən dəyişdirilməsi və ya
-            dayandırılması kimi hallar Honsell Store-un nəzarətində olmadığı üçün
-            bu hallara görə məsuliyyət daşımırıq. Buna görə hazırda yalnız 1 aylıq
-            paket təqdim olunur.
-          </p>
-        </div>
-      </div>
-
-      {/* Necə sifariş edilir */}
-      <div className="mt-6 rounded-lg border border-violet-500/20 bg-zinc-900 p-6 sm:p-7">
-        <h2 className="text-2xl font-black text-white">
-          Spotify Premium necə sifariş edilir?
-        </h2>
-        <ol className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {steps.map((step, i) => (
-            <li
-              key={step}
-              className="rounded-lg border border-violet-500/10 bg-zinc-800 p-4"
-            >
-              <span className="grid h-9 w-9 place-items-center rounded-lg bg-violet-600 text-sm font-black text-white">
-                {i + 1}
-              </span>
-              <p className="mt-3 text-sm leading-relaxed text-zinc-200">{step}</p>
-            </li>
-          ))}
-        </ol>
-      </div>
-
-      {/* FAQ */}
-      <div className="mt-6 rounded-lg border border-violet-500/20 bg-zinc-900 p-6 sm:p-7">
-        <h2 className="text-2xl font-black text-white">Tez-tez verilən suallar</h2>
-        <div className="mt-5 grid gap-3">
+    <section className={`site-container ${styles.theme}`}>
+      <div className={styles.support}>
+        <header className={styles.supportHeading}>
+          <h2>Bir sualın qaldı?</h2>
+          <p>Plan, hesab və aktivləşdirmə haqqında.</p>
+        </header>
+        <div className={styles.faqGrid}>
           {SPOTIFY_FAQ.map((item) => (
-            <details
-              key={item.q}
-              className="group rounded-lg border border-violet-500/10 bg-zinc-800 p-4"
-            >
-              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-base font-black text-white">
-                <h3 className="text-base font-black">{item.q}</h3>
-                <ChevronRight className="h-4 w-4 shrink-0 text-violet-700 dark:text-violet-300 transition group-open:rotate-90" />
-              </summary>
-              <p className="mt-3 text-sm leading-relaxed text-zinc-400">{item.a}</p>
+            <details key={item.q} className={styles.faq}>
+              <summary>{item.q}<ChevronRight aria-hidden="true" /></summary>
+              <p>{item.a}</p>
             </details>
           ))}
         </div>
