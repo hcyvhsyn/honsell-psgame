@@ -103,7 +103,8 @@ export async function pushNetflixOrderToCrm(transactionId: string): Promise<CrmP
     orderCode: tx.orderCode ?? (meta.orderCode ? String(meta.orderCode) : null),
     phone,
     months: Number(productMeta.durationMonths) || 1,
-    amountAzn: Math.abs(tx.amountAznCents) / 100,
+    // Hədiyyə/advent sifarişində sətrin özü 0-dır (alıcı ayrıca ödəyib) — dəyər metadata-dadır.
+    amountAzn: (Math.abs(tx.amountAznCents) || Math.max(0, Number(meta.giftValueCents) || 0)) / 100,
     paidAt: tx.createdAt.toISOString(),
     paymentSource: String(meta.paymentSource ?? ""),
     firstName,

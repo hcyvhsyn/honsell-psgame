@@ -116,7 +116,8 @@ export async function pushSpotifyOrderToCrm(transactionId: string): Promise<CrmP
     email,
     password,
     months,
-    amountAzn: Math.abs(tx.amountAznCents) / 100,
+    // Hədiyyə/advent sifarişində sətrin özü 0-dır (alıcı ayrıca ödəyib) — dəyər metadata-dadır.
+    amountAzn: (Math.abs(tx.amountAznCents) || Math.max(0, Number(meta.giftValueCents) || 0)) / 100,
     paidAt: tx.createdAt.toISOString(),
     paymentSource: String(meta.paymentSource ?? ""),
     firstName,

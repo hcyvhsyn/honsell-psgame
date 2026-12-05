@@ -525,6 +525,49 @@ Məlumat `CartItem.serviceBundleItems[].details`-də saxlanılır və checkout-a
 
 ---
 
+# Advent təqvimi (2026-12) — backend hazırdır, UI YOXDUR
+
+Müştəri 3–24 qutuluq təqvim yığır (oyun / PS Plus / EA Play / TRY balans / Netflix / Spotify / pulsuz mesaj),
+ödəyir (cüzdan və ya kart, +3% haqq), `/advent/<token>` linkini paylaşır. Alan linki açıb təqvimi öz hesabına
+bağlayır və qutuları **SIRAYLA, istənilən vaxt** açır (tarix yoxdur; istəyə görə `startsAt`). Hər açılış alanın adına
+adi PENDING sifariş yaradır — `ProductGift` claim-i ilə eyni forma (`paymentSource: "GIFT"`, `amountAznCents: 0`,
+`giftSource: "ADVENT"`), admin `/admin/orders`-da "🎁 GIFT" kimi görür. Sahibin qərarları: sıralı açılış, qiymət
+qoruması, bütün qutu tipləri, 3–24 qutu.
+
+| Qat | Fayl |
+| --- | --- |
+| Saf qaydalar (client-safe) + test `npm run test:advent` | [lib/adventShared.ts](lib/adventShared.ts), [scripts/advent.test.ts](scripts/advent.test.ts) |
+| Server: quote, cüzdan alışı, claim, açılış, resolve, görünüş, cron | [lib/advent.ts](lib/advent.ts) |
+| Kart ödənişi (`flow: "advent-checkout"`, dispatcher-də qeydli) | [lib/adventCheckout.ts](lib/adventCheckout.ts) |
+| Data | `AdventCalendar`, `AdventBox` ([prisma/schema.prisma](prisma/schema.prisma) sonu), miqrasiya `20261205120000_advent_calendar` |
+| API | `POST /api/advent/quote`, `POST /api/advent/checkout`, `GET /api/advent/mine`, `GET /api/advent/<token>`, `POST …/claim`, `POST …/open`, `POST …/resolve`, `GET /api/cron/advent` |
+
+## Qiymət qoruması — ƏN VACİB QAYDA
+Oyunu qutu AÇILANDA alırıq, açılış vaxtı isə bilinmir → endirimli satıb endirim bitəndən sonra alsaq zərər.
+`decideAdventGamePrice`: endirimsiz → kataloq qiyməti, son tarix yox; bitmə tarixi məlum və ≥48 saat → endirimli,
+`priceLockUntil` = bitmə − 24 saat (admin əl ilə alır); tez bitir → **tam qiymət**; bitmə tarixi bilinmir (PS Store
+çox vaxt vermir) → endirimli, son tarix = ödəniş + 48 saat. Flash deal TƏK başına qorunmur (bizim marjadır).
+Son tarixdən sonra açılışda qiymət yenidən yoxlanılır (`decideFulfillment`): bahalaşıbsa `pendingAction:
+PRICE_CHANGED` → alan `BALANCE` (ödənilən dəyər balansına) və ya `PAY_DIFFERENCE` (fərq + 3% balansdan) seçir.
+Cron (SAATLIQ — crontab-a əlavə et) alan PSN hesabını bağlayıbsa son tarixdən 6 saat əvvəl sifarişi özü yaradır
+(`SECURED` — UI-da qutu bağlı qalır, oyun isə hesabında görünə bilər; qəbul edilmiş güzəşt).
+
+## Tələlər
+- **Bağlı qutunun içi alana/qonağa HEÇ VAXT getmir** (`getAdventView`) — yalnız alıcı görür. UI yazanda client-də
+  "gizlətmə" etmə, server onsuz da göndərmir; yeni sahə əlavə edəndə də bu qaydanı saxla.
+- **Alıcı təqvimi bağlaya bilməz** (`BUYER_CANNOT_CLAIM`) — linki yoxlamaq üçün açıb səhvən "götürməsin".
+- Açılışda çatmayan şey qutunu bloklamır: qutu AÇILIR, `pendingAction` = `PSN_ACCOUNT | DETAILS | PRICE_CHANGED`,
+  `/resolve` ilə tamamlanır. Netflix/Spotify məlumatı səbət dəst üzvü qaydası ilədir (`parseAdventServiceDetails`).
+- STREAMING yalnız Netflix, PLATFORM yalnız Spotify (`isAdventService`) — HBO/Prime stoku CRM slotlarıdır, açılışa
+  qədər rezerv edə bilmirik. CRM-ə məbləğ `metadata.giftValueCents`-dən gedir (crmNetflix/crmSpotify fallback).
+- Pul: alıcıdan cəm + 3%; 20 ₼ minimum yalnız PS hissəsinə; kupon/cashback/referal komissiyası YOXDUR (v1).
+  Balansa keçid/qaytarma HAQQSIZ qutu qiyməti ilədir. Müddət (180 gün) bitəndə bağlı qutular alana, bağlanmayıbsa
+  alıcıya qaytarılır (`runAdventMaintenance`). Ödənilməmiş kart təqvimi 24 saatda CANCELLED; gec uğurlu callback
+  onu yenə ACTIVE edir.
+- Kart uğurlu/xəta yönləndirməsi `ADVENT_BUYER_PATH` (`/profile/advent?odenis=…&t=<token>`) — səhifə UI mərhələsində.
+
+---
+
 # Reels (şaquli video feed)
 
 TikTok/YouTube Shorts tərzi feed: `/reels`. İstifadəçi izləyir, like/dislike edir,

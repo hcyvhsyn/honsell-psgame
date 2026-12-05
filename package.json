@@ -14,6 +14,7 @@
     "seo:descriptions": "tsx scripts/generateGameDescriptions.ts",
     "test:giveaway": "tsx scripts/giveawayWinners.test.ts",
     "test:lootbox": "tsx scripts/lootBox.test.ts",
+    "test:advent": "tsx scripts/advent.test.ts",
     "test:editions": "tsx scripts/gameEditions.test.ts",
     "test:netflix": "tsx scripts/netflixScope.test.ts",
     "test:streamingstock": "tsx scripts/streamingStock.test.ts",

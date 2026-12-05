@@ -3572,3 +3572,115 @@ model SavedCard {
 
   @@index([userId, status])
 }
+
+// ─── Advent təqvimi (2026-12) ────────────────────────────────────────────────
+//
+// Müştəri oyun / PS Plus / EA Play / TRY balans / Netflix / Spotify / mesaj
+// qutularından 3–24 qutuluq təqvim yığır, ödəyir və link (`/advent/<token>`)
+// paylaşır. Alan qutuları SIRAYLA, istənilən vaxt açır; hər açılış onun adına
+// adi PENDING sifariş yaradır (ProductGift claim-i kimi, paymentSource "GIFT").
+//
+// Endirim riski "qiymət qoruması" ilə həll olunur — bax lib/adventShared.ts və
+// CLAUDE.md "Advent təqvimi". User relation-u qəsdən qurulmur (ProductGift kimi):
+// id-lər saxlanılır ki, maliyyə qeydi istifadəçi silinsə də sağ qalsın.
+
+/// Bir təqvim = bir alış. `token` paylaşılan linkin sirridir (22 simvol base64url).
+model AdventCalendar {
+  id     String @id @default(cuid())
+  token  String @unique
+  /// PENDING_PAYMENT (kart ödənişi gözlənilir) | ACTIVE | COMPLETED (bütün qutular açılıb) |
+  /// EXPIRED (müddət bitdi, bağlı qutular balansa keçdi) | CANCELLED (ödənilməmiş kart sifarişi)
+  status String @default("PENDING_PAYMENT")
+
+  buyerId       String
+  recipientName String
+  senderName    String
+  title         String?
+  /// Üz qabığındakı ümumi qeyd (qutu mesajlarından ayrı).
+  message       String?
+  /// Bu andan əvvəl heç bir qutu açılmır (null = ödənişdən dərhal sonra).
+  startsAt      DateTime?
+  boxCount      Int
+
+  /// Qutu qiymətlərinin cəmi (haqqsız) — refund/balans hesabı bununla.
+  subtotalCents        Int
+  serviceFeeCents      Int
+  /// Faktiki tutulan (kartda min 5 AZN round-up daxil).
+  chargedCents         Int
+  /// WALLET | EPOINT
+  paymentSource        String
+  paymentTransactionId String?
+  orderCode            String    @unique
+  paidAt               DateTime?
+  /// paidAt + ADVENT_VALIDITY_DAYS. Sonra bağlı qutular balansa keçir.
+  expiresAt            DateTime?
+
+  /// Linki ilk açıb təqvimi öz hesabına bağlayan istifadəçi (alıcı ola bilməz).
+  recipientId  String?
+  claimedAt    DateTime?
+  /// Alanın çatdırılma üçün seçdiyi PSN hesabı — avtomatik qoruma (cron) bunu işlədir.
+  psnAccountId String?
+  completedAt  DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  boxes AdventBox[]
+
+  @@index([buyerId, createdAt])
+  @@index([recipientId])
+  @@index([status, expiresAt])
+}
+
+/// Təqvimin bir qutusu. Məhsul, qiymət və maya ALIŞ ANINDA dondurulur.
+model AdventBox {
+  id         String         @id @default(cuid())
+  calendarId String
+  calendar   AdventCalendar @relation(fields: [calendarId], references: [id], onDelete: Cascade)
+  /// 1..boxCount — açılış sırası.
+  position   Int
+
+  /// GAME | SERVICE | MESSAGE
+  kind             String
+  /// GAME | PS_PLUS | EA_PLAY | TRY_BALANCE | STREAMING | PLATFORM (MESSAGE-də null)
+  productKind      String?
+  gameId           String?
+  serviceProductId String?
+  titleSnap        String
+  imageSnap        String?
+  /// MESSAGE qutusunun mətni.
+  messageText      String?
+
+  /// Alıcının bu qutu üçün ödədiyi (haqqsız).
+  priceAznCents Int @default(0)
+  /// Endirimsiz kataloq qiyməti — "qənaət" göstərmək üçün.
+  listAznCents  Int @default(0)
+  /// Alış anındakı maya (oyunlarda TRY × məzənnə) — hesabat üçün.
+  costAznCents  Int @default(0)
+  /// NO_DISCOUNT | DISCOUNT_LOCKED | DISCOUNT_UNKNOWN_END | DISCOUNT_ENDS_SOON | SERVICE | MESSAGE
+  priceReason    String?
+  /// Endirimli qiymətin qorunduğu son an. null = təqvim bitənə qədər etibarlıdır.
+  /// Bundan sonra açılsa qiymət yenidən yoxlanılır (lib/adventShared.ts → decideFulfillment).
+  priceLockUntil DateTime?
+
+  /// SEALED (bağlı) | SECURED (bağlı, amma sifariş artıq yaradılıb — cron qoruması) |
+  /// OPENED | CONVERTED (dəyəri alanın balansına keçdi) | REFUNDED (müddət bitdi, alıcıya qaytarıldı)
+  status        String  @default("SEALED")
+  /// Açılıb, amma çatdırılma üçün alandan nə isə gözlənilir: PSN_ACCOUNT | DETAILS | PRICE_CHANGED
+  pendingAction String?
+  /// MESSAGE | DELIVERY | BALANCE
+  outcome       String?
+
+  openedAt   DateTime?
+  securedAt  DateTime?
+  resolvedAt DateTime?
+
+  fulfillmentTransactionId String?
+  balanceTransactionId     String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([calendarId, position])
+  @@index([status, priceLockUntil])
+}
