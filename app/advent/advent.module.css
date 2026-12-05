@@ -202,10 +202,9 @@
 .productGroup { color: var(--ad-muted); font-size: 10px; font-weight: 600; margin: 15px 0 4px; }
 .artwork { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; flex-shrink: 0; border-radius: 10px; overflow: hidden; }
 .artwork svg { width: 25px; height: 25px; }
+.artworkImage { position: relative; background: #8080801f; }
 .artwork b { font-size: 25px; }
-.astro { background: linear-gradient(145deg, #135bbd, #66c9f7); color: #fff; }
-.duo { background: linear-gradient(130deg, #dca750, #6a8b67); color: #fff7d5; }
-.racing { background: linear-gradient(130deg, #283b5c, #8b9bae); color: #fff; }
+.game { background: linear-gradient(145deg, #135bbd, #66c9f7); color: #fff; }
 .plus { background: #f9e6a1; color: #d2a527; }
 .spotify { background: #d0f2df; color: #219764; }
 .netflix { background: #f8d9dd; color: #ca263c; }

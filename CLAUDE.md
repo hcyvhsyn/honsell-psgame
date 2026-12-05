@@ -564,6 +564,8 @@ Cron (SAATLIQ — crontab-a əlavə et) alan PSN hesabını bağlayıbsa son tar
   Balansa keçid/qaytarma HAQQSIZ qutu qiyməti ilədir. Müddət (180 gün) bitəndə bağlı qutular alana, bağlanmayıbsa
   alıcıya qaytarılır (`runAdventMaintenance`). Ödənilməmiş kart təqvimi 24 saatda CANCELLED; gec uğurlu callback
   onu yenə ACTIVE edir.
+- `/advent` (dizayn önbaxışı, ödəniş hələ qoşulmayıb) REAL kataloqla işləyir: oyunlar `/api/search`, paketlər
+  `listAdventServiceOptions()` (server-də, `isAdventService` süzgəci), cəmlər `/api/advent/quote`. Nümunə/saxta məhsul YAZMA.
 - Kart uğurlu/xəta yönləndirməsi `ADVENT_BUYER_PATH` (`/profile/advent?odenis=…&t=<token>`) — səhifə UI mərhələsində.
 
 ---

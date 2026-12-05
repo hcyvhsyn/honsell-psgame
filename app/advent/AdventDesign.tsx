@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, Check, ChevronDown, CreditCard, Eye, Gift, Heart, Info, LayoutGrid, Mail, Moon, Package, Plus, RotateCcw, ShieldCheck, Sparkles, Sun, Wallet } from "lucide-react";
 import {
   ADVENT_MAX_BOXES, ADVENT_MIN_BOXES, ADVENT_PRESET_SIZES, ADVENT_MAX_START_DAYS,
@@ -14,13 +14,21 @@ import ProfilePageHeader from "@/components/profile/ProfilePageHeader";
 import AdventHouse, { GiftArtwork } from "./AdventHouse";
 import AdventDialog from "./AdventDialog";
 import GiftPicker from "./GiftPicker";
-import { DESIGN_STORAGE_KEY, initialDesign, messageGift, restoreDesign, type DesignDraft, type DesignGift } from "./designData";
+import { DESIGN_STORAGE_KEY, initialDesign, messageGift, restoreDesign, toDraftBox, type DesignDraft, type DesignGift, type ServiceOption } from "./designData";
 import s from "./advent.module.css";
 
 type View = "builder" | "recipient" | "collection";
 const VIEW_OPTIONS = [{ key: "builder", label: "Təqvimi yığ", Icon: Gift }, { key: "recipient", label: "Alan necə görür?", Icon: Eye }, { key: "collection", label: "Təqvimlərim", Icon: LayoutGrid }] as const;
 
-export default function AdventDesign() {
+type QuoteLine = { position: number; priceCents: number; listCents: number; reason: string; note: string | null };
+type QuoteTotals = { subtotalCents: number; listTotalCents: number; savingsCents: number; serviceFeeCents: number; totalCents: number };
+type QuoteState = { sig: string; lines: Record<number, QuoteLine>; totals: QuoteTotals; minOrderError: string | null };
+
+function boxSignature(boxes: (DesignGift | null)[]): string {
+  return boxes.map((b) => (b ? (b.kind === "MESSAGE" ? "M" : `${b.kind}:${b.id}`) : "-")).join("|");
+}
+
+export default function AdventDesign({ services }: { services: ServiceOption[] }) {
   const { theme, toggle } = useTheme();
   const [draft, setDraft] = useState<DesignDraft>(initialDesign);
   const [ready, setReady] = useState(false);
@@ -34,6 +42,7 @@ export default function AdventDesign() {
   const [notice, setNotice] = useState("");
   const [collectionTab, setCollectionTab] = useState<"bought" | "received">("bought");
   const [dateBounds, setDateBounds] = useState({ min: "", max: "" });
+  const [quote, setQuote] = useState<QuoteState | null>(null);
 
   useEffect(() => {
     try {
@@ -56,11 +65,60 @@ export default function AdventDesign() {
     return () => window.clearTimeout(timer);
   }, [draft, ready]);
 
-  const filled = draft.boxes.filter((box): box is DesignGift => box !== null);
-  const subtotal = filled.reduce((sum, box) => sum + box.priceCents, 0);
-  const listTotal = filled.reduce((sum, box) => sum + (box.listCents ?? box.priceCents), 0);
-  const fee = cartServiceFeeCents(subtotal);
-  const total = subtotal + fee;
+  // Canlı qiymət: doldurulmuş qutular `/api/advent/quote`-a gedir (qiymət qoruması, 3% haqq, minimum sifariş).
+  const boxSig = useMemo(() => boxSignature(draft.boxes), [draft.boxes]);
+  useEffect(() => {
+    if (!ready) return;
+    const boxes = draft.boxes;
+    const filledIdx = boxes.flatMap((b, i) => (b ? [i] : []));
+    if (filledIdx.length < ADVENT_MIN_BOXES || !filledIdx.some((i) => boxes[i]!.kind !== "MESSAGE")) { setQuote(null); return; }
+    const sig = boxSignature(boxes);
+    const ctrl = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await fetch("/api/advent/quote", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ recipientName: "Önbaxış", boxes: filledIdx.map((i) => toDraftBox(boxes[i]!)) }),
+          signal: ctrl.signal,
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data?.ok) {
+          setQuote(null);
+          const box = typeof data?.position === "number" ? filledIdx[data.position - 1] : undefined;
+          if (box !== undefined) setNotice(`${box + 1}-ci qutudakı məhsul artıq satışda deyil — onu dəyiş.`);
+          else if (data?.error) setNotice(String(data.error));
+          return;
+        }
+        const lines: Record<number, QuoteLine> = {};
+        for (const l of data.quote.lines as QuoteLine[]) {
+          const idx = filledIdx[l.position - 1];
+          if (idx !== undefined) lines[idx] = l;
+        }
+        setQuote({ sig, lines, totals: data.quote.totals, minOrderError: data.minOrder?.error ?? null });
+      } catch { /* abort və ya şəbəkə — təxmini cəm göstərilir */ }
+    }, 500);
+    return () => { window.clearTimeout(timer); ctrl.abort(); };
+  }, [draft.boxes, ready]);
+
+  const liveQuote = quote && quote.sig === boxSig ? quote : null;
+  const pricedBoxes = draft.boxes.map((box, index) => {
+    const line = liveQuote?.lines[index];
+    if (!box || !line || box.kind === "MESSAGE") return box;
+    return {
+      ...box,
+      priceCents: line.priceCents,
+      listCents: line.listCents > line.priceCents ? line.listCents : undefined,
+      priceWarning: line.reason === "DISCOUNT_LOCKED" || line.reason === "DISCOUNT_UNKNOWN_END",
+      note: line.note,
+    };
+  });
+
+  const filled = pricedBoxes.filter((box): box is DesignGift => box !== null);
+  const subtotal = liveQuote?.totals.subtotalCents ?? filled.reduce((sum, box) => sum + box.priceCents, 0);
+  const listTotal = liveQuote?.totals.listTotalCents ?? filled.reduce((sum, box) => sum + (box.listCents ?? box.priceCents), 0);
+  const fee = liveQuote?.totals.serviceFeeCents ?? cartServiceFeeCents(subtotal);
+  const total = liveQuote?.totals.totalCents ?? subtotal + fee;
   const gameCount = filled.filter((box) => box.kind === "GAME").length;
   const serviceCount = filled.filter((box) => box.kind === "SERVICE").length;
   const messageCount = filled.filter((box) => box.kind === "MESSAGE").length;
@@ -118,8 +176,8 @@ export default function AdventDesign() {
     <main className={`${s.scope} ${s.page}`}>
       <div className="site-container">
         <div className={s.previewToolbar}>
-          <span className={s.previewLabel}><span />Dizayn önbaxışı <small>· Nümunə məlumatlar</small></span>
-          <div className={s.toolbarActions}><button onClick={() => { setDraft(initialDesign()); setOpened(0); setNotice("İlkin nümunə bərpa edildi."); }} className={s.textButton}><RotateCcw size={14} /><span>Sıfırla</span></button><button className={s.iconButton} aria-label="Önbaxışın temasını dəyiş" onClick={() => toggle()}>{theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}</button></div>
+          <span className={s.previewLabel}><span />Dizayn önbaxışı <small>· Real kataloq, ödəniş hələ qoşulmayıb</small></span>
+          <div className={s.toolbarActions}><button onClick={() => { setDraft(initialDesign()); setOpened(0); setNotice("Təqvim təmizləndi."); }} className={s.textButton}><RotateCcw size={14} /><span>Sıfırla</span></button><button className={s.iconButton} aria-label="Önbaxışın temasını dəyiş" onClick={() => toggle()}>{theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}</button></div>
         </div>
         <nav className={s.viewTabs} aria-label="Dizayn ekranları">
           {VIEW_OPTIONS.map(({ key, label, Icon }) => <button key={key} aria-current={view === key ? "page" : undefined} onClick={() => { setView(key); setNotice(""); }} className={view === key ? s.viewActive : ""}><Icon size={16} /><span>{label}</span></button>)}
@@ -136,11 +194,11 @@ export default function AdventDesign() {
               <div className={s.stage}>
                 <div className={s.stageTop}><span><Heart size={15} />Sənin hədiyyə evin</span><span className={s.countBadge}>{draft.boxes.length} qutu · {filled.length} hazır</span></div>
                 <div className={s.stageDecoration} aria-hidden><span>✦</span><span>✧</span><span>✦</span><span>·</span></div>
-                <AdventHouse name={draft.recipientName} title={draft.title} boxes={draft.boxes} onBox={setSelected} />
+                <AdventHouse name={draft.recipientName} title={draft.title} boxes={pricedBoxes} onBox={setSelected} />
                 <p className={s.stageHint}><Plus size={15} />Bir qutuya toxun, içini sevinc ilə doldur.</p>
                 <div className={s.legend}><span><i className={s.legendEmpty} />Boş qutu</span><span><i className={s.legendFilled} />Hədiyyə hazırdır</span><span><i className={s.legendWarning} />Endirimli oyun</span></div>
               </div>
-              {filled.some((box) => box.priceWarning) && <details className={s.priceNotice}><summary><ShieldCheck size={18} /><span>Endirimli oyunları ilk qutulara yerləşdir</span><ChevronDown size={15} /></summary><p>Endirimli qiymət müəyyən müddətə qorunur. Qutu gec açılarsa qiymət dəyişə bilər. Alan hədiyyənin dəyərini balansına köçürə və ya fərqi ödəyə bilər.</p><button className={s.textButton} onClick={() => { setDraft((previous) => ({ ...previous, boxes: [...previous.boxes.filter((box) => box?.priceWarning), ...previous.boxes.filter((box) => !box?.priceWarning)] })); setOpened(0); setNotice("Endirimli oyunlar ilk qutulara keçirildi."); }}>Endirimliləri önə çək <ArrowRight size={14} /></button></details>}
+              {filled.some((box) => box.priceWarning) && <details className={s.priceNotice}><summary><ShieldCheck size={18} /><span>Endirimli oyunları ilk qutulara yerləşdir</span><ChevronDown size={15} /></summary><p>Endirimli qiymət müəyyən müddətə qorunur. Qutu gec açılarsa qiymət dəyişə bilər. Alan hədiyyənin dəyərini balansına köçürə və ya fərqi ödəyə bilər.</p><button className={s.textButton} onClick={() => { setDraft((previous) => { const warn = (i: number) => Boolean(pricedBoxes[i]?.priceWarning); const order = previous.boxes.map((_, i) => i).sort((a, b) => Number(warn(b)) - Number(warn(a))); return { ...previous, boxes: order.map((i) => previous.boxes[i]) }; }); setOpened(0); setNotice("Endirimli oyunlar ilk qutulara keçirildi."); }}>Endirimliləri önə çək <ArrowRight size={14} /></button></details>}
               <div className={s.howItWorks}>
                 {[{ number: "01", title: "Sevgi ilə yığ", text: "Hər qutuya öz seçimini qoy." }, { number: "02", title: "Linki hədiyyə et", text: "Bir linklə bütün sürprizləri paylaş." }, { number: "03", title: "Bir-bir sevinsin", text: "İstədiyi vaxt, sıra ilə açsın." }].map((step) => <div key={step.number}><span>{step.number}</span><strong>{step.title}</strong><p>{step.text}</p></div>)}
               </div>
@@ -170,7 +228,7 @@ export default function AdventDesign() {
                 <button className={s.primaryButton} onClick={continueBuilder}>{allFilled ? "Ödəniş önbaxışı" : "Növbəti qutunu doldur"}<ArrowRight size={17} /></button>
                 <button className={s.secondaryButton} onClick={() => setView("recipient")}><Eye size={16} />Onun gözündən bax</button>
                 <ServiceFeeNote className="mt-4" />
-                <p className={s.samplePrice}>Qiymətlər dizayn nümunəsidir. Ödəniş edilmir.</p>
+                {liveQuote?.minOrderError ? <p className={s.samplePrice}>{liveQuote.minOrderError}</p> : <p className={s.samplePrice}>{liveQuote ? "Qiymətlər canlıdır və qiymət qoruması ilə hesablanıb." : "Ən azı 3 qutu dolanda dəqiq qiymət hesablanır."} Ödəniş hələ qoşulmayıb.</p>}
               </section>
             </aside>
           </div>
@@ -195,9 +253,9 @@ export default function AdventDesign() {
         <p className={s.liveNotice} role="status" aria-live="polite">{notice}</p>
       </div>
 
-      {selected !== null && <GiftPicker key={selected} index={selected} boxes={draft.boxes} onPick={pickGift} onClose={() => setSelected(null)} onMove={moveGift} onRemove={() => { setDraft((previous) => ({ ...previous, boxes: previous.boxes.map((box, index) => index === selected ? null : box) })); setNotice(`${selected + 1}-ci qutu boşaldıldı.`); setSelected(null); setOpened(0); }} />}
+      {selected !== null && <GiftPicker key={selected} index={selected} boxes={pricedBoxes} services={services} onPick={pickGift} onClose={() => setSelected(null)} onMove={moveGift} onRemove={() => { setDraft((previous) => ({ ...previous, boxes: previous.boxes.map((box, index) => index === selected ? null : box) })); setNotice(`${selected + 1}-ci qutu boşaldıldı.`); setSelected(null); setOpened(0); }} />}
       {pendingSize !== null && <AdventDialog title="Təqvimi kiçildək?" subtitle={`${pendingSize}-ci qutudan sonrakı hədiyyələr bu qaralamadan çıxarılacaq.`} onClose={() => setPendingSize(null)}><div className={s.confirmActions}><button className={s.secondaryButton} onClick={() => setPendingSize(null)}>Olduğu kimi saxla</button><button className={s.primaryButton} onClick={() => resize(pendingSize, true)}>{pendingSize} qutuya keçir</button></div></AdventDialog>}
-      {reveal !== null && <AdventDialog title={`${reveal + 1}-ci sürpriz səninlədir!`} subtitle="Sənin üçün seçilən kiçik bir xoşbəxtlik." onClose={() => setReveal(null)}><div className={s.reveal} key={reveal}><div className={s.revealStars} aria-hidden>✧ <span>✦</span> ✧</div><GiftArtwork gift={recipientBoxes[reveal]} large /><h3>{recipientBoxes[reveal].title}</h3>{recipientBoxes[reveal].kind === "MESSAGE" ? <blockquote>{recipientBoxes[reveal].text}</blockquote> : <><p className={s.muted}>{recipientBoxes[reveal].subtitle}</p><div className={s.deliveryNote}><Package size={18} /><div><strong>Hazırlanır — hesabına yüklənir</strong><span>Çatdırılma statusunun dizayn nümunəsi</span></div></div></>}<button className={s.primaryButton} onClick={() => setReveal(null)}>Təqvimə qayıt<ArrowRight size={16} /></button></div></AdventDialog>}
+      {reveal !== null && <AdventDialog title={`${reveal + 1}-ci sürpriz səninlədir!`} subtitle="Sənin üçün seçilən kiçik bir xoşbəxtlik." onClose={() => setReveal(null)}><div className={s.reveal} key={reveal}><div className={s.revealStars} aria-hidden>✧ <span>✦</span> ✧</div><GiftArtwork gift={recipientBoxes[reveal]} large /><h3>{recipientBoxes[reveal].title}</h3>{recipientBoxes[reveal].kind === "MESSAGE" ? <blockquote>{recipientBoxes[reveal].text}</blockquote> : <><p className={s.muted}>{recipientBoxes[reveal].subtitle}</p><div className={s.deliveryNote}><Package size={18} /><div><strong>Hazırlanır — hesabına yüklənir</strong><span>Alan açanda sifariş onun hesabına yaradılır</span></div></div></>}<button className={s.primaryButton} onClick={() => setReveal(null)}>Təqvimə qayıt<ArrowRight size={16} /></button></div></AdventDialog>}
       {checkout && <AdventDialog title="Hədiyyən hazırdır!" subtitle="Ödəniş ekranının dizayn önbaxışı" onClose={() => setCheckout(false)}><div className={s.checkoutPreview}><div className={s.checkoutGift}><Gift size={32} /></div><h3>{recipientName} üçün {draft.boxes.length} kiçik sevinc</h3><p className={s.muted}>Qutuları yalnız hədiyyə etdiyin şəxs aça bilər.</p><div className={s.checkoutTotal}><span>Yekun · 3% xidmət haqqı daxil</span><strong>{fmtManat(total)}</strong></div><div className={s.paymentOptions}><button className={s.primaryButton} disabled><CreditCard size={17} />Kartla ödə</button><button className={s.secondaryButton} disabled><Wallet size={17} />Balansdan ödə</button></div><p className={s.previewHelp}><Info size={16} />Bu interaktiv maketdir. Real ödəniş və paylaşma linki növbəti mərhələdə qoşulacaq.</p></div></AdventDialog>}
     </main>
   );

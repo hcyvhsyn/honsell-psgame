@@ -154,6 +154,39 @@ function isAdventService(s: ServiceRow): boolean {
   return true;
 }
 
+export type AdventServiceOption = {
+  id: string;
+  type: string;
+  title: string;
+  imageUrl: string | null;
+  priceAznCents: number;
+};
+
+const SERVICE_TYPE_ORDER = ["PS_PLUS", "EA_PLAY", "TRY_BALANCE", "STREAMING", "PLATFORM"];
+
+/** Konstruktorun "Paketlər" tabı: qutuya qoyula bilən BÜTÜN xidmətlər (quote ilə eyni süzgəc — `isAdventService`). */
+export async function listAdventServiceOptions(): Promise<AdventServiceOption[]> {
+  const rows = await prisma.serviceProduct.findMany({
+    where: { isActive: true, type: { in: [...ADVENT_SERVICE_TYPES] }, priceAznCents: { gt: 0 } },
+    select: SERVICE_SELECT,
+  });
+  return rows
+    .filter(isAdventService)
+    .map((s) => ({
+      id: s.id,
+      type: s.type,
+      title: serviceProductTitle(s) || s.title,
+      imageUrl: s.imageUrl,
+      priceAznCents: s.priceAznCents,
+    }))
+    .sort(
+      (a, b) =>
+        SERVICE_TYPE_ORDER.indexOf(a.type) - SERVICE_TYPE_ORDER.indexOf(b.type) ||
+        a.priceAznCents - b.priceAznCents ||
+        a.title.localeCompare(b.title, "az"),
+    );
+}
+
 // ─── Quote ───────────────────────────────────────────────────────────────────
 
 export type AdventQuoteLine = {

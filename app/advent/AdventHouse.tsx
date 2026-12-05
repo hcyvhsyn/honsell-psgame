@@ -1,14 +1,27 @@
-import { CarFront, Check, Gamepad2, Heart, LockKeyhole, Mail, Music2, Plus, Sparkles, TriangleAlert, Wallet } from "lucide-react";
+import { Check, Gamepad2, LockKeyhole, Mail, Music2, Plus, Sparkles, TriangleAlert, Wallet } from "lucide-react";
 import { useId } from "react";
 import { fmtManat } from "@/lib/format";
+import ProductImage from "@/components/ProductImage";
 import type { DesignGift } from "./designData";
 import s from "./advent.module.css";
 
+function ArtIcon({ gift }: { gift: DesignGift }) {
+  const Icon = { game: Gamepad2, plus: Plus, spotify: Music2, netflix: null, wallet: Wallet, ea: null, letter: Mail }[gift.art];
+  return Icon ? <Icon strokeWidth={gift.art === "plus" ? 4 : 1.8} /> : <b>{gift.art === "netflix" ? "N" : "EA"}</b>;
+}
+
 export function GiftArtwork({ gift, large = false }: { gift: DesignGift; large?: boolean }) {
-  const Icon = { astro: Gamepad2, duo: Heart, racing: CarFront, plus: Plus, spotify: Music2, netflix: null, wallet: Wallet, ea: null, letter: Mail }[gift.art];
+  const cls = `${s.artwork} ${s[gift.art]} ${large ? s.artworkLarge : ""}`;
+  if (gift.imageUrl) {
+    return (
+      <span aria-hidden className={`${cls} ${s.artworkImage}`}>
+        <ProductImage src={gift.imageUrl} alt="" psWidth={370} sizes={large ? "142px" : "48px"} className="object-cover" fallback={<ArtIcon gift={gift} />} />
+      </span>
+    );
+  }
   return (
-    <span aria-hidden className={`${s.artwork} ${s[gift.art]} ${large ? s.artworkLarge : ""}`}>
-      {Icon ? <Icon strokeWidth={gift.art === "plus" ? 4 : 1.8} /> : <b>{gift.art === "netflix" ? "N" : "EA"}</b>}
+    <span aria-hidden className={cls}>
+      <ArtIcon gift={gift} />
       {large && gift.kind === "GAME" && <span>{gift.title}</span>}
     </span>
   );

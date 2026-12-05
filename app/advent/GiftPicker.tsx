@@ -1,17 +1,28 @@
 "use client";
 
-import { useState } from "react";
-import { ArrowDown, ArrowUp, Check, Gamepad2, Gift, Mail, Plus, Search, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ArrowDown, ArrowUp, Check, Gamepad2, Gift, Loader2, Mail, Plus, Search, Trash2 } from "lucide-react";
 import { ADVENT_BOX_MESSAGE_MAX } from "@/lib/adventShared";
 import { fmtManat } from "@/lib/format";
-import { DESIGN_GAMES, DESIGN_SERVICES, messageGift, type DesignGift } from "./designData";
+import { gameGift, isMediaService, messageGift, serviceGift, type DesignGift, type SearchGameResult, type ServiceOption } from "./designData";
 import { GiftArtwork } from "./AdventHouse";
 import AdventDialog from "./AdventDialog";
 import s from "./advent.module.css";
 
-export default function GiftPicker({ index, boxes, onPick, onRemove, onMove, onClose }: {
+type GameSearch = { status: "idle" | "loading" | "done" | "error"; games: DesignGift[]; hasMore: boolean; offset: number };
+const IDLE: GameSearch = { status: "idle", games: [], hasMore: false, offset: 0 };
+
+async function searchGames(q: string, offset: number, signal: AbortSignal): Promise<{ games: DesignGift[]; hasMore: boolean }> {
+  const res = await fetch(`/api/search?q=${encodeURIComponent(q)}&offset=${offset}`, { signal });
+  if (!res.ok) throw new Error(String(res.status));
+  const data = (await res.json()) as { hasMoreGames?: boolean; results?: { games?: SearchGameResult[] } };
+  return { games: (data.results?.games ?? []).map(gameGift), hasMore: Boolean(data.hasMoreGames) };
+}
+
+export default function GiftPicker({ index, boxes, services, onPick, onRemove, onMove, onClose }: {
   index: number;
   boxes: (DesignGift | null)[];
+  services: ServiceOption[];
   onPick: (gift: DesignGift) => void;
   onRemove: () => void;
   onMove: (direction: number) => void;
@@ -21,7 +32,37 @@ export default function GiftPicker({ index, boxes, onPick, onRemove, onMove, onC
   const [tab, setTab] = useState<"GAME" | "SERVICE" | "MESSAGE">(current?.kind ?? "GAME");
   const [query, setQuery] = useState("");
   const [message, setMessage] = useState(current?.text ?? "");
-  const products = (tab === "GAME" ? DESIGN_GAMES : DESIGN_SERVICES).filter((gift) => gift.title.toLocaleLowerCase("az").includes(query.toLocaleLowerCase("az")));
+  const [search, setSearch] = useState<GameSearch>(IDLE);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  const q = query.trim();
+  useEffect(() => {
+    if (tab !== "GAME" || q.length < 2) { setSearch(IDLE); return; }
+    const ctrl = new AbortController();
+    setSearch((prev) => ({ ...prev, status: "loading" }));
+    const timer = window.setTimeout(() => {
+      searchGames(q, 0, ctrl.signal)
+        .then((r) => setSearch({ status: "done", games: r.games, hasMore: r.hasMore, offset: r.games.length }))
+        .catch((e) => { if ((e as Error).name !== "AbortError") setSearch({ ...IDLE, status: "error" }); });
+    }, 300);
+    return () => { window.clearTimeout(timer); ctrl.abort(); };
+  }, [tab, q]);
+
+  async function loadMore() {
+    setLoadingMore(true);
+    try {
+      const r = await searchGames(q, search.offset, new AbortController().signal);
+      setSearch((prev) => ({ status: "done", games: [...prev.games, ...r.games.filter((g) => !prev.games.some((p) => p.id === g.id))], hasMore: r.hasMore, offset: prev.offset + r.games.length }));
+    } catch { /* düymə yenidən basıla bilər */ }
+    setLoadingMore(false);
+  }
+
+  const serviceGifts = useMemo(() => {
+    const needle = q.toLocaleLowerCase("az");
+    return services.map(serviceGift).filter((g) => !needle || g.title.toLocaleLowerCase("az").includes(needle) || g.subtitle.toLocaleLowerCase("az").includes(needle));
+  }, [services, q]);
+
+  const products = tab === "GAME" ? search.games : serviceGifts;
 
   return (
     <AdventDialog title={`${index + 1}-ci qutuda nə olsun?`} subtitle="Bir oyun, sevdiyi abunəlik, ya da ürəyindən gələn bir söz." onClose={onClose}>
@@ -38,22 +79,26 @@ export default function GiftPicker({ index, boxes, onPick, onRemove, onMove, onC
         <div className={s.fieldMeta}><span>Sevgi ilə · Pulsuz</span><span>{message.length}/{ADVENT_BOX_MESSAGE_MAX}</span></div>
         <button className={s.primaryButton} disabled={!message.trim()} onClick={() => onPick(messageGift(message.trim()))}><Plus size={17} />Mesajı qutuya qoy</button>
       </div> : <>
-        <label className={s.search}><Search size={18} /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={tab === "GAME" ? "Oyun adı axtar…" : "Paket axtar…"} aria-label={tab === "GAME" ? "Nümunə oyunlarda axtar" : "Nümunə paketlərdə axtar"} /></label>
-        <p className={s.catalogNote}>Dizayn üçün nümunə məhsullar və qiymətlər</p>
-        <div className={s.productList}>
-          {products.length === 0 && <p className={s.emptyResults}>Uyğun nümunə tapılmadı. Başqa ad yoxla.</p>}
+        <label className={s.search}><Search size={18} /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={tab === "GAME" ? "Oyun adı axtar…" : "Paket axtar…"} aria-label={tab === "GAME" ? "Oyun axtar" : "Paket axtar"} autoFocus={tab === "GAME"} /></label>
+        <p className={s.catalogNote}>{tab === "GAME" ? "Qiymətlər canlıdır. Endirim tezliklə bitirsə, qutuda tam qiymət hesablanır." : "Qutuya qoyula bilən bütün paketlər"}</p>
+        <div className={s.productList} aria-busy={search.status === "loading"}>
+          {tab === "GAME" && q.length < 2 && <p className={s.emptyResults}>Oyunun adını yaz — bütün PlayStation kataloqundan axtarırıq.</p>}
+          {tab === "GAME" && search.status === "loading" && search.games.length === 0 && <p className={s.emptyResults}><Loader2 size={16} className="inline animate-spin" /> Axtarılır…</p>}
+          {tab === "GAME" && search.status === "error" && <p className={s.emptyResults}>Axtarış alınmadı. Bir az sonra yenidən yoxla.</p>}
+          {((tab === "GAME" && search.status === "done") || tab === "SERVICE") && products.length === 0 && <p className={s.emptyResults}>{tab === "GAME" ? "Uyğun oyun tapılmadı. Başqa ad yoxla." : "Uyğun paket tapılmadı."}</p>}
           {products.map((gift, i) => {
-            const duplicate = gift.kind === "GAME" && boxes.some((box, boxIndex) => boxIndex !== index && box?.id === gift.id);
-            const selected = current?.id === gift.id;
-            const group = gift.art === "spotify" || gift.art === "netflix" ? "Musiqi və film" : "PlayStation";
-            const previousGroup = i > 0 && ["spotify", "netflix"].includes(products[i - 1].art) ? "Musiqi və film" : "PlayStation";
-            return <div key={gift.id}>
+            const duplicate = gift.kind === "GAME" && boxes.some((box, boxIndex) => boxIndex !== index && box?.kind === "GAME" && box.id === gift.id);
+            const selected = current?.kind === gift.kind && current.id === gift.id;
+            const group = isMediaService(gift.serviceType) ? "Musiqi və film" : "PlayStation";
+            const previousGroup = i > 0 && isMediaService(products[i - 1].serviceType) ? "Musiqi və film" : "PlayStation";
+            return <div key={`${gift.kind}:${gift.id}`}>
               {tab === "SERVICE" && (i === 0 || group !== previousGroup) && <p className={s.productGroup}>{group}</p>}
               <button className={s.productRow} disabled={duplicate} onClick={() => onPick(gift)}>
                 <GiftArtwork gift={gift} /><span className={s.productText}><strong>{gift.title}</strong><span>{duplicate ? "Artıq başqa qutudadır" : gift.subtitle}</span></span><span className={s.productPrice}>{gift.listCents && <del>{fmtManat(gift.listCents)}</del>}<strong>{fmtManat(gift.priceCents)}</strong></span><span className={s.productAdd}>{selected ? <Check size={17} /> : <Plus size={17} />}</span>
               </button>
             </div>;
           })}
+          {tab === "GAME" && search.hasMore && <button className={s.secondaryButton} disabled={loadingMore} onClick={loadMore}>{loadingMore ? <Loader2 size={16} className="animate-spin" /> : <Plus size={16} />}Daha çox oyun göstər</button>}
         </div>
       </>}
     </AdventDialog>
