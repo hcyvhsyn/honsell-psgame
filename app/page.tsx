@@ -13,6 +13,7 @@ import SiteHeaderServer from "@/components/SiteHeaderServer";
 import SiteFooter from "@/components/SiteFooter";
 import HomeBannerSlider from "@/components/HomeBannerSlider";
 import HomeWorldPicker from "@/components/HomeWorldPicker";
+import SecretSantaButton from "@/components/SecretSantaButton";
 import HomeProductMatrix, { type HomeProductMatrixItem } from "@/components/HomeProductMatrix";
 import HomeScrollTuning from "@/components/HomeScrollTuning";
 import ScrollAnimationManager from "@/components/ScrollAnimationManager";
@@ -626,6 +627,7 @@ export default async function HomePage() {
       <ScrollAnimationManager />
 
       <h1 className="sr-only">{SITE_NAME} — {SITE_DESCRIPTION}</h1>
+      <SecretSantaButton />
       <HomeWorldPicker />
 
       {/* Hero banner (HOME scope) */}
