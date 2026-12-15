@@ -40,6 +40,7 @@
     "fix:mediahost": "tsx scripts/rewriteMediaHost.ts",
     "test:imdb": "tsx scripts/imdbDatasets.test.ts",
     "test:justwatch": "tsx scripts/justwatchCatalog.test.ts",
+    "test:homefilms": "tsx scripts/homeFilms.test.ts",
     "test:catalog": "tsx scripts/streamingCatalog.test.ts",
     "import:imdb": "tsx scripts/importImdbData.ts",
     "lootbox:drain": "tsx scripts/lootBoxDrain.ts",

@@ -23,6 +23,8 @@ import HomeServiceBundles from "@/components/HomeServiceBundles";
 import { loadActiveServiceBundles } from "@/lib/serviceBundles";
 import HomeTestimonials from "@/components/HomeTestimonials";
 import HomeSubscriptionShowcase from "@/components/HomeSubscriptionShowcase";
+import HomeFilmsShowcase from "@/components/HomeFilmsShowcase";
+import { loadHomeFilms } from "@/lib/homeFilmsData";
 import {
   buildHomeSubscriptionShowcase,
   isShowcaseSpotifyProduct,
@@ -554,15 +556,18 @@ const getHomePageData = unstable_cache(
 );
 
 export default async function HomePage() {
-  const {
-    bannerSlides,
-    trustStats,
-    landingProducts,
-    subscriptionShowcase,
-    flashDeals,
-    serviceBundles,
-    popularGames,
-  } = await getHomePageData();
+  const [
+    {
+      bannerSlides,
+      trustStats,
+      landingProducts,
+      subscriptionShowcase,
+      flashDeals,
+      serviceBundles,
+      popularGames,
+    },
+    homeFilms,
+  ] = await Promise.all([getHomePageData(), loadHomeFilms()]);
 
   const websiteJsonLd = {
     "@context": "https://schema.org",
@@ -699,6 +704,9 @@ export default async function HomePage() {
           </div>
         </section>
       )}
+
+      {/* Film və seriallar — kataloqun populyar başlıqları, /streaming/katalog-a keçid (satış bloku deyil). */}
+      <HomeFilmsShowcase data={homeFilms} />
 
       {(landingProducts.length > 0 || subscriptionShowcase.length > 0) && (
         <section className="pt-8 sm:pt-10" aria-labelledby="abunelikler">
