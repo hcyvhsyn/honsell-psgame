@@ -5,7 +5,6 @@ import { prisma } from "@/lib/prisma";
 import SiteHeaderServer from "@/components/SiteHeaderServer";
 import StreamingPlanPicker from "@/components/StreamingPlanPicker";
 import PlatformsPublicSection from "@/components/PlatformsPublicSection";
-import StreamingReviewsPreview from "@/components/StreamingReviewsPreview";
 import PlatformGuidesSection from "@/components/PlatformGuidesSection";
 import NewsSection from "@/components/NewsSection";
 import StreamingVariantLanding, {
@@ -16,7 +15,7 @@ import StreamingGroupChooser, {
   type StreamingGroupChoicePricing,
 } from "@/components/StreamingGroupChooser";
 import { getServiceVariantConfig } from "@/lib/streamingVariants";
-import { getStreamingGroup, getStreamingGroupParentSlug, isStreamingGroupChild } from "@/lib/streamingGroups";
+import { getStreamingGroup } from "@/lib/streamingGroups";
 import {
   getStreamingServiceBySlug,
   streamingUsesCustomerEmail,
@@ -387,15 +386,9 @@ export default async function StreamingServiceDetail({
   const showGroupLanding = groupLanding.length > 0 && !activeVariant && !showGroupChooser;
   // Netflix otaq addımı: paket + nəfər + müddət bir səhifədədir (müqayisə səhifəsi yoxdur).
   const showCabinetPicker = showGroupLanding && svc.slug === "netflix";
-  // Header/icmal/featured bölmələrini gizlədən "landing" rejimi.
+  // Header/featured bölmələrini gizlədən "landing" rejimi.
   const landingMode =
     showVariantLanding || showGroupLanding || showGroupChooser || (dbView != null && dbView !== "PERSONAL");
-  // Qrup alt-paket səhifəsidirsə (məs. netflix-yanimda) icmallar gizlənir —
-  // icmallar yalnız ümumi parent səhifədə (məs. /streaming/netflix) göstərilir.
-  // Qrup alt-paketi və ya chooser hədəfi (məs. netflix-hesab) — icmal bloku göstərilmir.
-  const isGroupChild =
-    !isMusic &&
-    (isStreamingGroupChild(svc.slug) || getStreamingGroupParentSlug(svc.slug) !== null || dbView != null);
 
   // Picker-ə ötürüləcək məhsullar: konkret tier seçilibsə yalnız onun paketləri.
   const pickerProducts = activeVariant
@@ -620,20 +613,6 @@ export default async function StreamingServiceDetail({
           />
         )}
       </section>
-
-      {!isMusic && !landingMode && !activeVariant && !isGroupChild && (
-        <section className="mx-auto max-w-7xl px-4 pb-10 sm:px-6 lg:px-8">
-          <header className="mb-5">
-            <h2 className="text-2xl font-black text-white sm:text-3xl">
-              {svc.label} icmalları
-            </h2>
-            <p className="mt-1 text-sm text-zinc-500">
-              Müştərilərimizin {svc.label}-da izlədikləri haqqında son rəyləri.
-            </p>
-          </header>
-          <StreamingReviewsPreview service={svc.code} limit={3} />
-        </section>
-      )}
 
       {/* Netflix seçim addımları qısa qalır: xəbər və bələdçi bloku yoxdur. */}
       {!showGroupChooser && !showCabinetPicker && dbView !== "CHOOSER" && dbView !== "SHARED" && (

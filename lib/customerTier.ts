@@ -138,7 +138,7 @@ export async function resolveEffectiveTierId(userId: string): Promise<string | n
   return t?.id ?? null;
 }
 
-/** İctimai səthlərdə (rəylər, icma) ad yanında göstərilən status nişanı. */
+/** İctimai səthlərdə (rəylər) ad yanında göstərilən status nişanı. */
 export type UserTierBadge = {
   name: string;
   displayName: string;
@@ -157,7 +157,7 @@ function toBadge(t: EffectiveTier): UserTierBadge {
 
 /**
  * Verilmiş istifadəçi id-lərinin effektiv status nişanlarını TOPLU qaytarır
- * (rəy/icma feed-ləri üçün — hər müəllif üçün ayrı sorğudan qaçmaq). Manual
+ * (rəy feed-ləri üçün — hər müəllif üçün ayrı sorğudan qaçmaq). Manual
  * override-lar tier cədvəlindən, qalanları ömürlük xərcə görə AUTO tier-dən.
  */
 export async function getTierBadgesForUsers(

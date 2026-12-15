@@ -4,7 +4,6 @@ import { Tv, ArrowRight } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import SiteHeaderServer from "@/components/SiteHeaderServer";
 import StreamingTitleCard from "@/components/StreamingTitleCard";
-import StreamingReviewsPreview from "@/components/StreamingReviewsPreview";
 import PlatformGuidesSection from "@/components/PlatformGuidesSection";
 import NewsSection from "@/components/NewsSection";
 import { getStreamingPlatformsByCategory } from "@/lib/streamingPlatforms";
@@ -173,17 +172,6 @@ export default async function StreamingPage() {
             </p>
           </div>
         )}
-      </section>
-
-      {/* Community reviews preview */}
-      <section className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-        <header className="mb-5">
-          <h2 className="text-2xl font-black text-white sm:text-3xl">İcmallar</h2>
-          <p className="mt-1 text-sm text-zinc-500">
-            Müştərilərimizin son rəyləri.
-          </p>
-        </header>
-        <StreamingReviewsPreview limit={3} />
       </section>
 
       {/* News — STREAMING_OVERVIEW scope */}

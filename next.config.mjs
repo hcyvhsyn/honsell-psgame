@@ -63,7 +63,8 @@ const nextConfig = {
     ],
   },
   // Silinmiş bölmələr (2026-10: Epic, Süni İntellekt, Website Xidməti, Oyun
-  // paketləri) — indeksdə qalmış linklər 404 əvəzinə ana səhifəyə getsin.
+  // paketləri; 2026-12: Honsell İcması + streaming İcmalları) — indeksdə qalmış
+  // linklər 404 əvəzinə ana səhifəyə / film kataloquna getsin.
   async redirects() {
     return [
       { source: "/epic-games", destination: "/", permanent: true },
@@ -73,6 +74,9 @@ const nextConfig = {
       { source: "/xidmetler", destination: "/", permanent: true },
       { source: "/xidmetler/:path*", destination: "/", permanent: true },
       { source: "/paket/:slug*", destination: "/", permanent: true },
+      { source: "/icma", destination: "/", permanent: true },
+      { source: "/icma/:path*", destination: "/", permanent: true },
+      { source: "/streaming/icmallar", destination: "/streaming/katalog", permanent: true },
       // Qısa Spotify linki → əsl slug (lib/storeScope.ts SPOTIFY_STORE_PATH).
       { source: "/music/spotify", destination: "/music/spotify-premium", permanent: true },
       { source: "/spotify", destination: "/music/spotify-premium", permanent: true },

@@ -16,6 +16,8 @@ export default async function AdminTestimonialsPage() {
       isActive: true,
       sortOrder: true,
       transactionId: true,
+      adminReply: true,
+      adminReplyImageUrl: true,
       createdAt: true,
     },
   });
@@ -30,6 +32,8 @@ export default async function AdminTestimonialsPage() {
     isActive: r.isActive,
     sortOrder: r.sortOrder,
     fromPurchase: r.transactionId != null,
+    adminReply: r.adminReply,
+    adminReplyImageUrl: r.adminReplyImageUrl,
     createdAt: r.createdAt.toISOString(),
   }));
 
@@ -40,7 +44,8 @@ export default async function AdminTestimonialsPage() {
         <p className="text-sm text-zinc-600">
           Anasayfadakı &ldquo;Müştərilər nə deyir&rdquo; bölməsində göstərilən rəylər.
           Alış sonrası email dəvəti ilə gələn rəylər avtomatik aktivdir; müştərinin
-          saytdan könüllü yazdığı rəylər təsdiq gözləyir. Aktivləşdir, deaktiv et və ya sil.
+          saytdan könüllü yazdığı rəylər təsdiq gözləyir. Aktivləşdir, deaktiv et, sil və ya
+          &ldquo;Cavab yaz&rdquo; ilə müştəriyə Honsell adından cavab ver — cavab rəyin altında görünür.
         </p>
       </div>
 

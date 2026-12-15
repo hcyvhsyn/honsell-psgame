@@ -1406,6 +1406,7 @@ model StreamingFeatured {
 /// Müştərinin TMDB film/serial üzrə yazdığı icmal. tmdbId+kind referansdır;
 /// admin StreamingTitle-dan asılı deyil. Snapshot sahələri TMDB datasını saxlayır
 /// ki, icmal göstərmək üçün hər dəfə TMDB-yə müraciət etməyək.
+/// ARXİV (2026-12): funksiya saytdan silinib (kod yoxdur), data qalır — modeli silmə (miqrasiya cədvəli silər).
 model StreamingReview {
   id     String @id @default(cuid())
   userId String
@@ -1451,6 +1452,7 @@ model StreamingReview {
   @@index([service, status])
 }
 
+/// ARXİV (2026-12): funksiya saytdan silinib (kod yoxdur), data qalır — modeli silmə (miqrasiya cədvəli silər).
 model StreamingReviewReaction {
   id        String          @id @default(cuid())
   reviewId  String
@@ -2372,8 +2374,6 @@ model PlatformGuide {
   @@index([scope, isActive, sortOrder])
 }
 
-/// Aktivləşdirmə addımları — public səhifələrdə «Məhsul necə aktivləşdirilir?»
-/// bölməsi nömrələnmiş timeline kimi buradan render olunur (hədiyyə kartları
 /// Problem həlli bələdçisi (Profil → Kömək, 2026-12). Müştəri problemi telefonda / TV-də görəndə bizə yazmadan
 /// saytda tapır: xidmət → cihaz → "ekranda nə görürsən?" → video + addımlar → "həll olundu?".
 /// Admin: /admin/help-articles. Saf qaydalar: lib/help/shared.ts.
@@ -2429,6 +2429,8 @@ model HelpArticleFeedback {
   @@index([articleId, solved])
 }
 
+/// Aktivləşdirmə addımları — public səhifələrdə «Məhsul necə aktivləşdirilir?»
+/// bölməsi nömrələnmiş timeline kimi buradan render olunur (hədiyyə kartları
 /// səhifəsi). `PlatformGuide`-dan fərqi: bu bir mətn bloku deyil, SIRALI
 /// addımlardır və hər addımın öz ekran görüntüsü ola bilər — admin şəkilləri
 /// R2-yə yükləyir, `imageUrl` public URL saxlayır.
@@ -3087,7 +3089,8 @@ model AiChatLog {
 // fikir/post yazır (kateqoriyaya görə süzülür), başqaları like/dislike edə və
 // şərh yaza bilər. Oyun rəyləri (GameReview) ilə eyni moderasiya axını:
 // PENDING → admin onayı → APPROVED public görünür. Cədvəllər lib/prisma.ts-dəki
-// ensure-once pattern ilə runtime-da da yaradılır (Supabase migration olmadan).
+// (lib/prisma.ts-dəki ensure-once kodu 2026-12-də silinib).
+/// ARXİV (2026-12): funksiya saytdan silinib (kod yoxdur), data qalır — modeli silmə (miqrasiya cədvəli silər).
 model CommunityPost {
   id     String @id @default(cuid())
   userId String
@@ -3119,6 +3122,7 @@ model CommunityPost {
   @@index([userId])
 }
 
+/// ARXİV (2026-12): funksiya saytdan silinib (kod yoxdur), data qalır — modeli silmə (miqrasiya cədvəli silər).
 model CommunityPostReaction {
   postId String
   post   CommunityPost @relation(fields: [postId], references: [id], onDelete: Cascade)
@@ -3135,6 +3139,7 @@ model CommunityPostReaction {
   @@index([postId, value])
 }
 
+/// ARXİV (2026-12): funksiya saytdan silinib (kod yoxdur), data qalır — modeli silmə (miqrasiya cədvəli silər).
 model CommunityPostComment {
   id     String        @id @default(cuid())
   postId String

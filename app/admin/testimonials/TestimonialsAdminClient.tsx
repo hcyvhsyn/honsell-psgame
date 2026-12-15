@@ -2,6 +2,7 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { Star, Check, EyeOff, Trash2, Loader2, BadgeCheck, ShoppingBag } from "lucide-react";
+import TestimonialReplyEditor from "./TestimonialReplyEditor";
 
 export type AdminTestimonial = {
   id: string;
@@ -14,6 +15,9 @@ export type AdminTestimonial = {
   sortOrder: number;
   /** transactionId mövcuddursa — alış sonrası dəvətdən gəlib. */
   fromPurchase: boolean;
+  /** "Honsell cavabı" — rəyin altında göstərilir */
+  adminReply: string | null;
+  adminReplyImageUrl: string | null;
   createdAt: string;
 };
 
@@ -124,7 +128,7 @@ export default function TestimonialsAdminClient({ initial }: { initial: AdminTes
               className="rounded-xl border border-admin-line bg-admin-card p-4 shadow-sm"
             >
               <div className="flex items-start justify-between gap-4">
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-semibold text-zinc-900">{t.name}</span>
                     <span className="inline-flex items-center gap-1 text-amber-500">
@@ -152,6 +156,12 @@ export default function TestimonialsAdminClient({ initial }: { initial: AdminTes
                   <div className="mt-2 text-[11px] text-zinc-400">
                     {new Date(t.createdAt).toLocaleString("az-AZ")}
                   </div>
+                  <TestimonialReplyEditor
+                    testimonialId={t.id}
+                    initialReply={t.adminReply}
+                    initialImageUrl={t.adminReplyImageUrl}
+                    isActive={t.isActive}
+                  />
                 </div>
 
                 <div className="flex shrink-0 flex-col items-end gap-2">

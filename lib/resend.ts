@@ -546,7 +546,6 @@ export async function sendAdminSubscriptionDigest(params: {
       </thead>
       <tbody>${rows}</tbody>
     </table>
-    <p><a href="${ADMIN_BASE_URL}/admin/subscriptions?filter=EXPIRING">Admin → Abunəliklər</a></p>
   `;
 
   const { error } = await resend.emails.send({

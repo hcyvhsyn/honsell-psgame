@@ -144,13 +144,16 @@ isə sətri silirdi. [middleware.ts](middleware.ts) `CLOSED_PAGE_TARGETS` (307, 
 `/work`, `/is-platformalari`, `/pubg-uc`, `/point-blank` → `/`, `/hediyye-kartlari/honsell` → `/hediyye-kartlari`,
 `/streaming` → `/streaming/netflix`. `/streaming/<xidmət>` DB-dən asılıdır — səhifənin özü `isStreamingSlugOpen`
 ([lib/streamingPlatforms.ts](lib/streamingPlatforms.ts)) ilə yoxlayıb Netflix-ə yönləndirir. Film kataloqu
-(`/streaming/katalog`, `filmler`, `seriallar`) satış səhifəsi deyil — İcmallar ona keçid verir, açıq qalır.
+(`/streaming/katalog`, `filmler`, `seriallar`) satış səhifəsi deyil, açıq qalır.
 Bağlı yolları sitemap-ə ([app/sitemap-pages.xml/route.ts](app/sitemap-pages.xml/route.ts)) **əlavə etmə**.
 
 **Tamamilə silinib (2026-10, kod yoxdur, cədvəllər `/// ARXİV` kimi qalır):** Epic
 (kataloq, scraper, Epic hesabları, səbətdə Epic axını), Süni İntellekt kataloqu (`/ai`),
 Website Xidməti (`/xidmetler`), Oyun paketləri (`GameBundle`, `/paket`), Streaming Banner
-(`StreamingFeatured`). Köhnə URL-lər `next.config.mjs` `redirects()` ilə `/`-ə gedir.
+(`StreamingFeatured`). **2026-12:** Honsell İcması (`/icma`, `CommunityPost*`) və streaming İcmalları
+(`StreamingReview*`, `/streaming/icmallar`, admin `/admin/community` + `/admin/streaming-reviews`), həmçinin
+`/admin/whatsapp-reviews` və `/admin/subscriptions`. Köhnə URL-lər `next.config.mjs` `redirects()` ilə `/`-ə
+(`/streaming/icmallar` → `/streaming/katalog`) gedir.
 Köhnə AI / Epic hesab açma sifarişləri üçün admin tab-ı yalnız data olduqda görünür.
 
 Süzgəc tətbiq olunan yerlər: header kateqoriyaları (`SiteHeaderServer` + `SiteHeader`),
@@ -1191,7 +1194,10 @@ mesaj göndərilmir. İki ayrı mexanizm var. Onlar qəsdən birləşdirilməyib
   dəfə rəy yaza bilərdi.
 - **CRM limiti mağazadadır:** telefon üzrə `SUBMITTED` dəvət varsa link heç vaxt
   verilmir, yoxdursa son dəvətdən 30 gün keçməlidir (`REVIEW_LINK_COOLDOWN_DAYS`).
-  Admin panelindən əl ilə göndərilən dəvət də sayılır, çünki eyni cədvəldir.
+  CRM-in bank modalından (`/api/partner/review-invites`) göndərilən dəvət də sayılır, çünki eyni cədvəldir.
+  Mağaza adminindəki `/admin/whatsapp-reviews` (əl ilə dəvət + "Abunəliyi bitənlər") 2026-12-də silinib;
+  rəyə **"Honsell cavabı"** indi `/admin/testimonials`-dadır — HƏR rəy üçün (`POST /api/admin/testimonials/[id]/reply`,
+  şəkil `/api/admin/testimonials/reply-image`). Köhnə `/niye/<token>` linkləri işləyir, cavablara baxan admin yoxdur.
 - **Məhsulsuz dəvət:** CRM məhsulu (Netflix slotu) mağaza kataloqunda yoxdur, ona görə
   dəvət `productTitle` + `platform` ilə yaranır, `products` boşdur, **satış qeydi
   yaranmır**. `/rey` verify-ı boş siyahıda heç nə yaratmır.
@@ -1361,18 +1367,18 @@ daxil olmuş istifadəçini profilə yönləndirir. Giriş səhifəsində "Whats
     `get-status` ilə həll edir; 48 saatda nəticə yoxdursa FAILED, dövr AÇILMIR (ikiqat tutma olmasın), müştəriyə link.
   - Kart silinəndə / rədd ediləndə (`retireCard`) həmin kartla açıq avtomatik uzatmalar söndürülür + CRM-ə flag false.
   - Lokal: `EPOINT_MOCK=1` — qeydiyyat dərhal aktiv, tutma uğurlu (Epoint-ə getmir). Test: `npm run test:crmrenewal`.
-- **Netflix kodu** (Netflix otağı kartında, [NetflixCodesBox](components/abunelik/NetflixCodesBox.tsx)): Netflix-in master
-  hesabın poçtuna göndərdiyi kodlar (son 15 dəq.) — `GET /api/abunelik/netflix-codes` → CRM `GET /api/partner/netflix-codes`
-  (`verifiedPhone` ilə, yalnız aktiv otaq). Blok açılanda 3 dəq. hər 5 san. sorğulanır. Ortaq hesabda otaqların hamısı eyni
-  kodları görür (profil + cihaz yazılır). Link HEÇ VAXT gəlmir — o, Netflix hesabına giriş edilmiş səhifə açır.
-- **"Bitişdə nə edək?"** (Netflix kabineti / Family kartında, `RenewalPlanControl`): Davam edəcəm / Xəbərdarlıq
-  istəyirəm / Davam etməyəcəm → `POST /api/abunelik/renewal-intent` → CRM `POST /api/partner/renewal-intent`. CRM-in
 - **Poçtu qoşulmayan Netflix hesabı** (2026-12): CRM hər Netflix otağı üçün `netflixCodes: "auto" | "manual"` göndərir
   (CRM `lib/netflix-codes/delivery.ts`: poçt birbaşa bağlı və ya yığıcı Gmail-ə yönləndirmə işləyir + yığıcı son 15 dəq.
   oxunub + kod worker-i açıq). `"manual"` → kartda və Kömək-in "kod istəyir" həllində `NetflixCodesBox` YOX,
   [NetflixCodeManualNotice](components/abunelik/NetflixCodeManualNotice.tsx): "kod sənin e-poçtuna yox, hesabın poçtuna
   gedir, poçt qoşulmayıb — adminə yaz" + hazır mesaj (`netflixCodeRequestMessage`: otaq, hesab, cihaz). Müştəri boş
   yerə "kod mail-ə gələcək" deyə gözləməsin. Sahə yoxdursa (köhnə CRM) — "auto" kimi (köhnə davranış).
+- **Netflix kodu** (Netflix otağı kartında, [NetflixCodesBox](components/abunelik/NetflixCodesBox.tsx)): Netflix-in master
+  hesabın poçtuna göndərdiyi kodlar (son 15 dəq.) — `GET /api/abunelik/netflix-codes` → CRM `GET /api/partner/netflix-codes`
+  (`verifiedPhone` ilə, yalnız aktiv otaq). Blok açılanda 3 dəq. hər 5 san. sorğulanır. Ortaq hesabda otaqların hamısı eyni
+  kodları görür (profil + cihaz yazılır). Link HEÇ VAXT gəlmir — o, Netflix hesabına giriş edilmiş səhifə açır.
+- **"Bitişdə nə edək?"** (Netflix kabineti / Family kartında, `RenewalPlanControl`): Davam edəcəm / Xəbərdarlıq
+  istəyirəm / Davam etməyəcəm → `POST /api/abunelik/renewal-intent` → CRM `POST /api/partner/renewal-intent`. CRM-in
   WhatsApp sualı ("1 / 2 / 3", CRM `lib/renewal-question/`) ilə EYNİ nəticə — Kanban niyyəti; "davam edəcəm" deyənə üç
   xəbərdarlıq yox, bitmə günü yalnız ödəniş linki gedir. Seçim yalnız CRM `renewalPlan` göndərəndə görünür (SLOT/FAMILY,
   bitməmiş) və avtomatik uzatma açıq olanda gizlənir. Saytdan seçəndə WhatsApp mesajı getmir.
@@ -1387,12 +1393,6 @@ daxil olmuş istifadəçini profilə yönləndirir. Giriş səhifəsində "Whats
   Əvvəl `=1` tələb edirdi, prod-da təyin olunmadığı üçün profil "Tezliklə" göstərir, CRM linkləri getmirdi.
   Link/OTP açarı `ABUNELIK_COOKIE_SECRET`, yoxdursa `DATABASE_URL`-dən törədilir. Lokal: `ABUNELIK_OTP_DEV_ECHO=1`
   (kod log-a), `EPOINT_MOCK=1` (Epoint-ə getmir) — hər ikisi production-da işləmir.
-
-# Bildirişlər — header 🔔 (2026-11-30)
-
-Daxil olmuş istifadəçiyə header-də zəng ([NotificationBell](components/notifications/NotificationBell.tsx)): **Netflix kodları**
-(canlı, kopyalanır, geri sayım), abunəlik **bitir** (≤3 gün) / **bitdi** (son 7 gün), ortaq hesabın **şifrəsi dəyişdi**
-(səbəb ilə), saytdan **yeniləmə uzadıldı / uzadılmadı**, saytdan alınan abunəliyin (PS Plus…) bitməsi.
 
 # Profil → Kömək — problem həlli videoları (2026-12)
 
@@ -1434,6 +1434,12 @@ Məqsəd: müştəri problemi telefonda / TV-də görəndə **bizə yazmadan** s
   mərhələ Qəbul olunub / Üzərində işləyirik / Gözləmədə / Həll olundu, təxmini vaxt; həll olunanlar 14 gün) və otağı
   olan hesabdakı AKTİV hesab problemləri (`scope: "ACCOUNT"`, `refs`). Daxili qeyd, kart məlumatı, işçi adı GƏLMİR.
   CRM slot `problem` işarəsi (`hasProblem`) də Kömək-də və kartda göstərilir — mətn CRM `streaming_slot_problem` ilə eynidir.
+
+# Bildirişlər — header 🔔 (2026-11-30)
+
+Daxil olmuş istifadəçiyə header-də zəng ([NotificationBell](components/notifications/NotificationBell.tsx)): **Netflix kodları**
+(canlı, kopyalanır, geri sayım), abunəlik **bitir** (≤3 gün) / **bitdi** (son 7 gün), ortaq hesabın **şifrəsi dəyişdi**
+(səbəb ilə), saytdan **yeniləmə uzadıldı / uzadılmadı**, saytdan alınan abunəliyin (PS Plus…) bitməsi.
 
 - **Ayrıca bildiriş cədvəli YOXDUR** — siyahı hər sorğuda mövcud datadan qurulur: [lib/notifications/shared.ts](lib/notifications/shared.ts)
   (saf, `npm run test:notifications`) + [server.ts](lib/notifications/server.ts) (CRM `customer-subscriptions` 3 dəq.,

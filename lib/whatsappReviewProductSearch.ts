@@ -3,8 +3,7 @@
  * rəy yazıla bilən bütün xidmətləri (streaming, musiqi/platforma, PS Plus, EA Play,
  * TRY balans / hədiyyə kartları, Point Blank TG, hesab açma) axtarır.
  *
- * İKİ çağırış yeri var və hər ikisi eyni nəticəni görməlidir:
- *   • admin paneli  → app/api/admin/whatsapp-reviews/product-search/route.ts
+ * Çağırış yeri (admin səhifəsi `/admin/whatsapp-reviews` 2026-12-də silinib):
  *   • CRM (partner) → app/api/partner/review-invites/products/route.ts
  */
 

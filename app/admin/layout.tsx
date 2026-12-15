@@ -34,7 +34,6 @@ const NAV_SECTIONS: NavSectionSpec[] = [
           { href: "/admin/crm-renewals", label: "CRM yeniləmələri", iconName: "RefreshCw" },
           { href: "/admin/deposits", label: "Balans artırma", iconName: "Wallet", badgeKey: "pendingDeposits" },
           { href: "/admin/transactions", label: "Tranzaksiyalar", iconName: "Receipt" },
-          { href: "/admin/subscriptions", label: "Aktiv abunəliklər", iconName: "Crown", badgeKey: "expiringSubs" },
         ],
       },
       {
@@ -150,20 +149,17 @@ const NAV_SECTIONS: NavSectionSpec[] = [
           { href: "/admin/news", label: "Xəbərlər", iconName: "Newspaper" },
           { href: "/admin/faq", label: "FAQ", iconName: "HelpCircle" },
           { href: "/admin/platform-guides", label: "Faydalı başlıqlar", iconName: "ClipboardList" },
-          { href: "/admin/help-articles", label: "Problem həlli (videolar)", iconName: "LifeBuoy" },
           { href: "/admin/activation-steps", label: "Aktivləşdirmə addımları", iconName: "ListChecks" },
+          { href: "/admin/help-articles", label: "Problem həlli (videolar)", iconName: "LifeBuoy" },
         ],
       },
       {
         label: "Rəylər və moderasiya",
         iconName: "MessageSquare",
-        description: "Rəylərin və icma paylaşımlarının yoxlanışı",
+        description: "Rəylərin yoxlanışı və cavablandırılması",
         items: [
           { href: "/admin/reviews", label: "Oyun rəyləri", iconName: "MessageSquare", badgeKey: "pendingReviews" },
           { href: "/admin/testimonials", label: "Müştəri rəyləri (anasayfa)", iconName: "Star", badgeKey: "pendingTestimonials" },
-          { href: "/admin/whatsapp-reviews", label: "WhatsApp rəy dəvəti", iconName: "MessageSquarePlus" },
-          { href: "/admin/streaming-reviews", label: "Streaming icmalları", iconName: "MessageSquare" },
-          { href: "/admin/community", label: "İcma paylaşımları", iconName: "MessageSquare", badgeKey: "pendingCommunity" },
         ],
       },
       {
@@ -211,21 +207,9 @@ export default async function AdminLayout({
     where: { type: "SERVICE_PURCHASE", status: "PENDING" },
   });
 
-  const in3Days = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
-  const expiringSubs = await prisma.subscription.count({
-    where: {
-      status: "ACTIVE",
-      expiresAt: { lte: in3Days },
-    },
-  });
-
   const pendingReviews = await prisma.gameReview.count({
     where: { status: "PENDING" },
   });
-
-  const pendingCommunity = await prisma.communityPost
-    .count({ where: { status: "PENDING" } })
-    .catch(() => 0);
 
   const pendingTestimonials = await prisma.testimonial
     .count({ where: { isActive: false } })
@@ -239,10 +223,8 @@ export default async function AdminLayout({
     pendingDeposits,
     pendingGameOrders,
     pendingAllOrders: pendingGameOrders + pendingServiceOrders,
-    expiringSubs,
     pendingReviews,
     pendingTestimonials,
-    pendingCommunity,
     heldInviteBonuses,
   } as const;
 

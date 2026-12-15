@@ -41,87 +41,6 @@ let aiKnowledgeEnsuredPromise: Promise<void> | null = null;
 let productGiftEnsuredPromise: Promise<void> | null = null;
 let aiChatLogEnsuredPromise: Promise<void> | null = null;
 let categoryAssetEnsuredPromise: Promise<void> | null = null;
-let communityEnsuredPromise: Promise<void> | null = null;
-
-/**
- * Honsell İcması cədvəllərini (CommunityPost + reaction + comment) ilk dəfə
- * lazım olanda yaradır — AiKnowledge ilə eyni ensure-once pattern (formal
- * migration əvəzinə, Supabase üçün).
- */
-async function ensureCommunityTablesOnce(base: PrismaClient): Promise<void> {
-  if (!communityEnsuredPromise) {
-    communityEnsuredPromise = (async () => {
-      try {
-        await base.$executeRawUnsafe(`
-          CREATE TABLE IF NOT EXISTS "CommunityPost" (
-            "id" TEXT PRIMARY KEY,
-            "userId" TEXT NOT NULL,
-            "category" TEXT NOT NULL DEFAULT 'GENERAL',
-            "title" TEXT,
-            "body" TEXT NOT NULL,
-            "status" TEXT NOT NULL DEFAULT 'PENDING',
-            "moderatedAt" TIMESTAMP(3),
-            "moderatedById" TEXT,
-            "moderationNote" TEXT,
-            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
-          );
-        `);
-        await base.$executeRawUnsafe(`
-          CREATE INDEX IF NOT EXISTS "CommunityPost_status_createdAt_idx"
-          ON "CommunityPost" ("status", "createdAt");
-        `);
-        await base.$executeRawUnsafe(`
-          CREATE INDEX IF NOT EXISTS "CommunityPost_category_status_createdAt_idx"
-          ON "CommunityPost" ("category", "status", "createdAt");
-        `);
-        await base.$executeRawUnsafe(`
-          CREATE INDEX IF NOT EXISTS "CommunityPost_userId_idx"
-          ON "CommunityPost" ("userId");
-        `);
-        await base.$executeRawUnsafe(`
-          CREATE TABLE IF NOT EXISTS "CommunityPostReaction" (
-            "postId" TEXT NOT NULL,
-            "userId" TEXT NOT NULL,
-            "value" INTEGER NOT NULL,
-            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY ("postId", "userId")
-          );
-        `);
-        await base.$executeRawUnsafe(`
-          CREATE INDEX IF NOT EXISTS "CommunityPostReaction_postId_value_idx"
-          ON "CommunityPostReaction" ("postId", "value");
-        `);
-        await base.$executeRawUnsafe(`
-          CREATE TABLE IF NOT EXISTS "CommunityPostComment" (
-            "id" TEXT PRIMARY KEY,
-            "postId" TEXT NOT NULL,
-            "userId" TEXT NOT NULL,
-            "body" TEXT NOT NULL,
-            "isHidden" BOOLEAN NOT NULL DEFAULT false,
-            "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
-          );
-        `);
-        await base.$executeRawUnsafe(`
-          CREATE INDEX IF NOT EXISTS "CommunityPostComment_postId_createdAt_idx"
-          ON "CommunityPostComment" ("postId", "createdAt");
-        `);
-        await base.$executeRawUnsafe(`
-          CREATE INDEX IF NOT EXISTS "CommunityPostComment_userId_idx"
-          ON "CommunityPostComment" ("userId");
-        `);
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
-        if (!msg.includes("already exists")) {
-          console.error("[Community schema ensure]", e);
-        }
-      }
-    })();
-  }
-  await communityEnsuredPromise;
-}
 
 let streamingPlatformEnsuredPromise: Promise<void> | null = null;
 
@@ -408,13 +327,6 @@ function buildPrismaClient() {
         }
         if (model === "StreamingPlatform") {
           await ensureStreamingPlatformTableOnce(base);
-        }
-        if (
-          model === "CommunityPost" ||
-          model === "CommunityPostReaction" ||
-          model === "CommunityPostComment"
-        ) {
-          await ensureCommunityTablesOnce(base);
         }
         return query(args);
       },

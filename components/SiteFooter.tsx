@@ -36,7 +36,6 @@ const LINK_GROUPS: { title: string; links: FooterLink[] }[] = [
     title: "Kəşf et",
     links: [
       { label: "Reels", href: "/reels" },
-      { label: "İcmallar", href: "/icma?tab=icmallar" },
       { label: "Bələdçilər", href: "/bilmeli-olduglarin" },
       { label: "Qazan (Referal)", href: "/qazan" },
     ],

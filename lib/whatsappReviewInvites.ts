@@ -1,8 +1,7 @@
 /**
  * WhatsApp rəy dəvətinin yaradılması — TƏK mənbə.
  *
- * ÜÇ çağırış yeri var:
- *   • admin paneli  → app/api/admin/whatsapp-reviews/route.ts (POST)
+ * İKİ çağırış yeri var (admin səhifəsi `/admin/whatsapp-reviews` 2026-12-də silinib):
  *   • CRM (partner) → app/api/partner/review-invites/route.ts (POST) — bank modalı
  *   • CRM (partner) → app/api/partner/review-links/route.ts (POST) — `offerReviewLink`:
  *     ödəniş təsdiqi mesajının SONUNA əlavə olunan link (mağaza mesaj göndərmir)

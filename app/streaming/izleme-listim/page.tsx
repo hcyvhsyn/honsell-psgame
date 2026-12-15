@@ -53,13 +53,13 @@ export default async function WatchlistPage() {
           <div className="mt-10 rounded-2xl border border-dashed border-zinc-800 bg-zinc-900/30 p-12 text-center">
             <Heart className="mx-auto h-10 w-10 text-zinc-600" />
             <p className="mt-3 text-sm text-zinc-400">
-              İzləmə listin boşdur. Streaming icmallarından bəyəndiyin film/serialı əlavə et.
+              İzləmə listin boşdur. Film kataloqundan bəyəndiyin film/serialı əlavə et.
             </p>
             <Link
-              href="/icma?tab=icmallar"
+              href="/streaming/katalog"
               className="mt-4 inline-flex items-center gap-2 rounded-full bg-white px-5 py-2 text-sm font-bold text-zinc-900 hover:bg-zinc-100"
             >
-              İcmallara bax →
+              Kataloqa bax →
             </Link>
           </div>
         ) : (

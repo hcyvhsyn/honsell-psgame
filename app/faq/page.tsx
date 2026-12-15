@@ -144,12 +144,6 @@ export default async function FaqPage() {
                 Məhsullara bax
                 <ArrowRight className="h-4 w-4" />
               </Link>
-              <Link
-                href="/icma"
-                className="inline-flex h-11 items-center gap-2 rounded-xl border border-white/10 bg-white/[0.05] px-4 text-sm font-bold text-white transition hover:bg-white/[0.09]"
-              >
-                İcmaya keç
-              </Link>
             </div>
           </div>
 

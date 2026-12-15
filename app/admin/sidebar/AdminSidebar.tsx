@@ -57,10 +57,8 @@ type BadgeKey =
   | "pendingDeposits"
   | "pendingGameOrders"
   | "pendingAllOrders"
-  | "expiringSubs"
   | "pendingReviews"
   | "pendingTestimonials"
-  | "pendingCommunity"
   | "heldInviteBonuses";
 
 type IconName =
@@ -74,9 +72,9 @@ type IconName =
   | "Crown"
   | "UserPlus"
   | "ImageIcon"
-  | "LifeBuoy"
   | "ClipboardList"
   | "ListChecks"
+  | "LifeBuoy"
   | "HelpCircle"
   | "LayoutGrid"
   | "Tv"
@@ -155,9 +153,9 @@ const ICONS: Record<IconName, React.ComponentType<{ className?: string }>> = {
   Crown,
   UserPlus,
   ImageIcon,
-  LifeBuoy,
   ClipboardList,
   ListChecks,
+  LifeBuoy,
   HelpCircle,
   LayoutGrid,
   Tv,
