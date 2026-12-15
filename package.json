@@ -39,6 +39,7 @@
     "fix:concepts": "tsx scripts/resolveConceptGames.ts",
     "fix:mediahost": "tsx scripts/rewriteMediaHost.ts",
     "test:imdb": "tsx scripts/imdbDatasets.test.ts",
+    "test:catalog": "tsx scripts/streamingCatalog.test.ts",
     "import:imdb": "tsx scripts/importImdbData.ts",
     "lootbox:drain": "tsx scripts/lootBoxDrain.ts",
     "hbomax:login": "tsx scripts/hbomax-login.ts",

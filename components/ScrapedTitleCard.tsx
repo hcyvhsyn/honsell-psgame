@@ -6,6 +6,8 @@ import { Film, Info, Tv as TvIcon, Star } from "lucide-react";
 import TitleInfoModal from "@/components/streaming/TitleInfoModal";
 import { LanguageRows } from "@/components/streaming/LanguageSlots";
 import { languageSlots, type CoverageInfo } from "@/lib/streamingLanguageStates";
+import { posterSrcSet, resizePoster } from "@/lib/streamingPoster";
+import { displayRating } from "@/lib/streamingRating";
 
 /**
  * Scraping-dən gələn başlıq üçün kart. Mövcud `StreamingTitleCard`-dan fərqi:
@@ -46,55 +48,9 @@ export type ScrapedCardData = {
   imdbRating: number | null;
   /** IMDb səs sayı — tie-breaker (kartda göstərilmir). */
   imdbVotes: number | null;
-  /** Bütün dil variantlarını (tr/ru/en/orijinal) birləşdirən kiçik hərfli
-   *  axtarış sətri. Kartda göstərilmir — yalnız kataloq filtri işlədir. */
-  searchText: string;
 };
 
-/**
- * Kartda göstəriləcək reytinq: IMDb varsa o, yoxsa TMDB.
- *
- * İki mənbəni cəmləmirik/ortalamırıq — fərqli auditoriyaların səsidir və
- * qarışdırılmış rəqəm heç birini təmsil etmir. Hansının göstərildiyi rozetkanın
- * etiketindən bilinir ki, istifadəçi IMDb-də yoxlayanda eyni rəqəmi görsün.
- */
-export function displayRating(data: {
-  imdbRating: number | null;
-  imdbVotes: number | null;
-  rating: number | null;
-  voteCount: number | null;
-}): { value: number; votes: number | null; source: "IMDb" | "TMDB" } | null {
-  if (data.imdbRating != null) {
-    return { value: data.imdbRating, votes: data.imdbVotes, source: "IMDb" };
-  }
-  if (data.rating != null) {
-    return { value: data.rating, votes: data.voteCount, source: "TMDB" };
-  }
-  return null;
-}
-
-/** Səs sayı bu həddən aşağı olan başlıq xam reytinqi ilə sıralanmır. IMDb-də
- *  hədd yüksəkdir, çünki onun səs bazası TMDB-dən qat-qat böyükdür. */
-const VOTE_FLOOR = { IMDb: 1000, TMDB: 300 } as const;
-/** Kataloqun təxmini orta reytinqi — az səsli başlıq bura doğru çəkilir. */
-const MEAN_RATING = 6.8;
-
-/**
- * "Ən yüksək reytinq" sıralaması üçün çəkili bal (IMDb Top-250 formulu):
- *   (v / (v + m)) * R + (m / (v + m)) * C
- *
- * Xam reytinqlə sıralamaq OLMAZ — kataloqda 8 səsli "10.0" başlıqlar var və
- * onlar siyahının başını tutub Prime-ın tanınmış filmlərini aşağı atırdı.
- * Formul az səsli başlığı ortaya (`MEAN_RATING`) doğru çəkir; səs sayı artdıqca
- * xam reytinqə yaxınlaşır.
- */
-export function ratingRankScore(data: Parameters<typeof displayRating>[0]): number {
-  const shown = displayRating(data);
-  if (!shown) return -1; // reytinqsiz başlıqlar həmişə sonda
-  const m = VOTE_FLOOR[shown.source];
-  const v = shown.votes ?? 0;
-  return (v / (v + m)) * shown.value + (m / (v + m)) * MEAN_RATING;
-}
+export { displayRating, ratingRankScore } from "@/lib/streamingRating";
 
 const PLATFORM_META: Record<
   ScrapedCardPlatform["platform"],
@@ -146,17 +102,24 @@ export default function ScrapedTitleCard({
   const visiblePlatforms = data.platforms.slice(0, 3);
 
   const wrapClassName =
-    "group relative block w-full overflow-hidden rounded-lg border border-white/[0.12] bg-[#080b10] text-left shadow-[0_18px_42px_rgba(0,0,0,0.28)] transition duration-300 hover:-translate-y-1 hover:border-sky-300/45 hover:shadow-[0_24px_60px_rgba(14,165,233,0.18)]";
+    // ⚠️ Kataloqda 60+ kart var: blur (`backdrop-blur`), `filter`/`drop-shadow` və böyük kölgə YOX —
+    // hər scroll kadrında yenidən çəkilir və telefonda donma verir (CLAUDE.md "Performans").
+    "group relative block w-full overflow-hidden rounded-lg border border-white/[0.12] bg-[#080b10] text-left shadow-md shadow-black/20 transition-[transform,border-color] duration-300 hover:-translate-y-1 hover:border-sky-300/45";
 
   const inner = (
       <div className="relative aspect-[2/3] w-full overflow-hidden">
         {data.posterUrl ? (
           /* eslint-disable-next-line @next/next/no-img-element */
           <img
-            src={data.posterUrl}
+            src={resizePoster(data.posterUrl, 500)}
+            srcSet={posterSrcSet(data.posterUrl)}
+            // Şəbəkə: telefonda 2, lg+ 4 sütun. Telefonda qəsdən "114px" deyilir ki, DPR 3-də də `w342`
+            // seçilsin (171px kartda 2× sıxlıq — kəskindir, `w500`-dən ~2× yüngül, decode da ucuz).
+            sizes="(min-width: 1024px) 300px, (min-width: 640px) 45vw, 114px"
             alt={data.title}
             loading="lazy"
-            className="absolute inset-0 h-full w-full object-cover transition duration-700 group-hover:scale-105"
+            decoding="async"
+            className="absolute inset-0 h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
           />
         ) : (
           <div className="flex h-full items-center justify-center bg-[radial-gradient(circle_at_top_left,rgba(14,165,233,0.32),transparent_35%),linear-gradient(135deg,#18181b,#050505)]">
@@ -175,7 +138,7 @@ export default function ScrapedTitleCard({
                 return (
                   <span
                     key={p.platform}
-                    className={`inline-flex h-7 items-center gap-1.5 rounded-full border px-2 text-[10px] font-extrabold uppercase text-[#ffffff] shadow-lg backdrop-blur-md ${meta.className}`}
+                    className={`inline-flex h-7 items-center gap-1.5 rounded-full border px-2 text-[10px] font-extrabold uppercase text-[#ffffff] shadow-lg ${meta.className}`}
                     title={meta.label}
                   >
                     {meta.logo ? (
@@ -193,7 +156,7 @@ export default function ScrapedTitleCard({
                 );
               })}
               {platformOverflow > 0 ? (
-                <span className="inline-flex h-7 items-center rounded-full border border-white/20 bg-black/55 px-2 text-[10px] font-extrabold text-[#ffffff] shadow-lg backdrop-blur-md">
+                <span className="inline-flex h-7 items-center rounded-full border border-white/20 bg-black/55 px-2 text-[10px] font-extrabold text-[#ffffff] shadow-lg">
                   +{platformOverflow}
                 </span>
               ) : null}
@@ -202,19 +165,19 @@ export default function ScrapedTitleCard({
             <span />
           )}
 
-          <span className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-white/20 bg-black/55 px-2.5 text-[10px] font-extrabold uppercase text-[#ffffff] shadow-lg backdrop-blur-md">
+          <span className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-white/20 bg-black/55 px-2.5 text-[10px] font-extrabold uppercase text-[#ffffff] shadow-lg">
             <Kind className="h-3.5 w-3.5 text-[#ffffff]" />
             {data.kind === "SERIES" ? "Serial" : "Film"}
           </span>
         </div>
 
-        <div className="absolute inset-x-0 bottom-0 p-4">
-          <div className="mb-3 flex items-center gap-2 text-[11px] font-semibold text-white/[0.72]">
+        <div className="absolute inset-x-0 bottom-0 p-3 sm:p-4">
+          <div className="mb-2 flex items-center gap-2 text-[11px] font-semibold text-white/[0.72] sm:mb-3">
             {shownRating ? (
               <span
                 className="inline-flex items-center gap-1 rounded-full bg-amber-400/95 px-1.5 py-0.5 text-[10px] font-black text-[#211a02]"
                 title={`${shownRating.source} reytinqi${
-                  shownRating.votes ? ` · ${shownRating.votes.toLocaleString("az")} səs` : ""
+                  shownRating.votes ? ` · ${formatVotes(shownRating.votes)} səs` : ""
                 }`}
               >
                 {shownRating.source === "IMDb" ? (
@@ -228,12 +191,12 @@ export default function ScrapedTitleCard({
             {data.year ? <span>{data.year}</span> : null}
           </div>
 
-          <p className="line-clamp-2 text-[20px] font-black leading-[1.05] text-[#ffffff] drop-shadow-[0_2px_10px_rgba(0,0,0,0.55)]">
+          <p className="line-clamp-2 text-base font-black leading-[1.05] text-[#ffffff] [text-shadow:0_2px_10px_rgba(0,0,0,0.55)] sm:text-[20px]">
             {data.title}
           </p>
 
           {hasLangs ? (
-            <div className="mt-3">
+            <div className="mt-2 sm:mt-3">
               <LanguageRows slots={slots} />
             </div>
           ) : awaitingCheck ? (
@@ -261,7 +224,7 @@ export default function ScrapedTitleCard({
       <button
         type="button"
         onClick={() => setInfoOpen(true)}
-        className="absolute right-3 top-12 z-10 inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/25 bg-black/60 text-[#ffffff] shadow-lg backdrop-blur-md transition hover:border-sky-300/70 hover:bg-sky-500/30 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300"
+        className="absolute right-3 top-12 z-10 inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/25 bg-black/60 text-[#ffffff] shadow-lg transition hover:border-sky-300/70 hover:bg-sky-500/30 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300"
         aria-label={`${data.title} — dublyaj və altyazı haqqında ətraflı`}
         aria-haspopup="dialog"
         title="Dublyaj və altyazı: sezon və epizodlar üzrə"
@@ -283,6 +246,12 @@ export default function ScrapedTitleCard({
 }
 
 /** Detal səhifəsi: /streaming/seriallar/<slug> və ya /streaming/filmler/<slug>. */
+/** Səs sayı minlik ayırıcı ilə. `toLocaleString("az")` İSTİFADƏ ETMƏ: Node və brauzerin
+ *  lokal datası fərqlidir (server "4.448", brauzer "4,448") → hydration uyğunsuzluğu. */
+function formatVotes(n: number): string {
+  return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0");
+}
+
 export function titleDetailHref(data: Pick<ScrapedCardData, "kind" | "slug">): string {
   return `/streaming/${data.kind === "SERIES" ? "seriallar" : "filmler"}/${data.slug}`;
 }

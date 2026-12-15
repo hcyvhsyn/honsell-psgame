@@ -1,5 +1,6 @@
 import { revalidatePath, revalidateTag } from "next/cache";
 import { SPOTIFY_STORE_PATH } from "@/lib/storeScope";
+import { invalidateStreamingCatalog } from "@/lib/streamingCatalogCache";
 
 /**
  * Ana səhifə body-si (`unstable_cache` "home") və header-in user-ə aid olmayan
@@ -90,6 +91,8 @@ export function revalidateReels(): void {
 
 /** Streaming title və featured banner dəyişiklikləri. */
 export function revalidateStreaming(): void {
+  // ƏVVƏL: sorğu kontekstindən kənarda (HBO proyeksiyası fonda) `revalidateTag` ata bilər.
+  invalidateStreamingCatalog();
   revalidateTag("home");
   // Streaming paketinin qiyməti dəyişəndə onu daşıyan dəstin qənaət rəqəmi də dəyişir.
   revalidateTag("service-bundles");

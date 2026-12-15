@@ -61,7 +61,9 @@ export function PartialMark({ kind, className = "" }: { kind: LangKind; classNam
 }
 
 export function LanguageChip({ slot, size = "sm", tone = "overlay" }: { slot: LanguageSlot; size?: "sm" | "md"; tone?: ChipTone }) {
-  const base = size === "md" ? "h-8 min-w-[3.25rem] px-2.5 text-xs" : "h-6 min-w-[2.6rem] px-1.5 text-[10px]";
+  // sm = kataloq kartı. Telefonda kart ~170px-dir: min-w 2.6rem ilə 3 nişan sığmır və sütun kimi
+  // düzülürdü (alt blok başlığı nişanların üstünə itələyirdi) — orada daralır.
+  const base = size === "md" ? "h-8 min-w-[3.25rem] px-2.5 text-xs" : "h-6 min-w-[1.6rem] px-1.5 text-[10px] sm:min-w-[2.6rem]";
   const style: Record<LangState, string> = {
     full: FILLED[tone][slot.kind],
     partial: OUTLINE[tone][slot.kind],
@@ -69,7 +71,7 @@ export function LanguageChip({ slot, size = "sm", tone = "overlay" }: { slot: La
   };
   return (
     <span
-      className={`inline-flex items-center justify-center gap-1 rounded-full border font-extrabold uppercase backdrop-blur-md ${base} ${style[slot.state]}`}
+      className={`inline-flex items-center justify-center gap-1 rounded-full border font-extrabold uppercase ${base} ${style[slot.state]}`}
       title={slotTooltip(slot)}
       aria-label={slotTooltip(slot)}
     >
@@ -91,15 +93,18 @@ export function LanguageRows({
   showLegend?: boolean;
 }) {
   const anyPartial = [...slots.dub, ...slots.sub].some((s) => s.state === "partial");
-  const label = size === "md" ? "w-20 text-xs" : "w-[3.4rem] text-[10px]";
+  const label = size === "md" ? "w-20 text-xs" : "w-[3.1rem] text-[10px] sm:w-[3.4rem]";
+  // Telefon kartında 3 nişan + ara 91px-ə sığmalıdır (ölçülüb: 3×28 + 2×4 = 92 → 1px çatmırdı).
+  const rowGap = size === "md" ? "gap-1.5" : "gap-1 sm:gap-1.5";
+  const chipGap = size === "md" ? "gap-1" : "gap-[3px] sm:gap-1";
   return (
     <div className="space-y-1.5">
       {(["dub", "sub"] as const).map((kind) => (
-        <div key={kind} className="flex items-center gap-1.5">
+        <div key={kind} className={`flex items-center ${rowGap}`}>
           <span className={`${label} shrink-0 font-black uppercase tracking-wide ${ROW_LABEL[tone][kind]}`}>
             {KIND_NAME_AZ[kind]}
           </span>
-          <div className="flex flex-wrap gap-1">
+          <div className={`flex min-w-0 flex-wrap ${chipGap}`}>
             {slots[kind].map((s) => (
               <LanguageChip key={`${kind}-${s.code}`} slot={s} size={size} tone={tone} />
             ))}
