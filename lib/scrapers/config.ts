@@ -37,6 +37,15 @@ export const SCRAPER_CONFIG = {
    *  qoyuruq ki, böyük ölkələrin quyruğu da tam tutulsun. */
   primeMaxPages: 400,
 
+  /** JustWatch səhifə ölçüsü. 100 işləyir (2026-12 yoxlanılıb) və 40-dan 2.5×
+   *  az sorğu deməkdir — AZ Prime tam kataloqu ~25 sorğu / ~15 saniyə. */
+  justWatchPageSize: 100,
+
+  /** TMDB `/find` paralel sorğu sayı. Bir sorğu ~370ms çəkir: ardıcıl halda 2000
+   *  başlıq ≈ 13 dəqiqə idi, 8 paralel ilə ≈ 2 dəqiqə (~22 req/s, TMDB-nin ~50
+   *  req/s limitindən aşağı; 429 gəlsə fetchWithRetry `Retry-After`-ə əməl edir). */
+  tmdbConcurrency: 8,
+
   /** TMDB enrichment istəkləri arası pacing (ms). TMDB ~50 req/s icazə verir;
    *  20ms təhlükəsiz pəncərədə qalır və IMDb cache sayəsində istək sayı azdır. */
   tmdbPacingMs: 25,

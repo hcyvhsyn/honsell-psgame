@@ -23,6 +23,8 @@ export interface PersistDiff {
   removed: number;
   updated: number;
   unchanged: number;
+  /** Doludursa "yoxa çıxan" başlıqlar bu run-da `isAvailable=false` EDİLMƏDİ — səbəb. */
+  removalsSkipped?: string;
   changes: Array<{
     changeType: "ADDED" | "REMOVED" | "UPDATED";
     titleId: string | null;
@@ -117,10 +119,14 @@ function computeTitleBackfill(t: TitleMediaRow, item: ScrapedTitle): Record<stri
  * (~%1-2) hər dəfə yeni title yaradır — köhnə (title, year) fallback-ı bulk
  * rejimdə per-row sorğu tələb etdiyi üçün atılıb.
  */
+/** Əvvəlki aktiv sayın bu hissəsindən az başlıq gəlsə silmə atlanır. */
+const MIN_REMOVAL_RATIO = 0.5;
+
 export async function persistPlatformScrape(
   platform: Platform,
   country: string,
-  scraped: ScrapedTitle[]
+  scraped: ScrapedTitle[],
+  opts: { allowRemovals?: boolean } = {}
 ): Promise<PersistDiff> {
   const diff: PersistDiff = { added: 0, removed: 0, updated: 0, unchanged: 0, changes: [] };
   const now = new Date();
@@ -353,9 +359,19 @@ export async function persistPlatformScrape(
   });
 
   // ── 10. DB-də olub scrape-də olmayan → isAvailable=false (toplu) ───────────
-  const removedRows = existing.filter(
-    (p) => p.isAvailable && !scrapedIds.has(p.platformExternalId)
-  );
+  // ⚠️ Avtomatik (cron) run-da qoruma: yarımçıq scrape (səhifə xətası) və ya
+  // mənbənin birdən çox az nəticə qaytarması (API forması dəyişib) bütün
+  // kataloqu saytdan silməməlidir. Belə halda yeni/yenilənən yazılır, silmə
+  // növbəti sağlam run-a qalır.
+  const previouslyAvailable = existing.filter((e) => e.isAvailable).length;
+  if (opts.allowRemovals === false) {
+    diff.removalsSkipped = "scrape yarımçıq qaldı (bəzi səhifələr alınmadı)";
+  } else if (previouslyAvailable >= 50 && scraped.length < previouslyAvailable * MIN_REMOVAL_RATIO) {
+    diff.removalsSkipped = `şübhəli az nəticə: ${scraped.length} (əvvəl ${previouslyAvailable} aktiv)`;
+  }
+  const removedRows = diff.removalsSkipped
+    ? []
+    : existing.filter((p) => p.isAvailable && !scrapedIds.has(p.platformExternalId));
   if (removedRows.length > 0) {
     await prisma.contentAvailability.updateMany({
       where: { id: { in: removedRows.map((r) => r.id) } },

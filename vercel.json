@@ -20,6 +20,14 @@
     {
       "path": "/api/cron/advent",
       "schedule": "0 * * * *"
+    },
+    {
+      "path": "/api/cron/streaming",
+      "schedule": "30 3 * * *"
+    },
+    {
+      "path": "/api/cron/streaming?full=1",
+      "schedule": "30 4 * * 0"
     }
   ]
 }

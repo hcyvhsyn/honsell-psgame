@@ -51,6 +51,9 @@ export interface ScraperResult {
   /** Scraper işləyə bilmədikdə bu doldurulur — orchestrator onu PARTIAL run
    *  kimi qeyd edir, digər platformları davam etdirir. */
   fatalError?: string;
+  /** Bəzi səhifələr xəta ilə alınmadısa `true` — `titles` kataloqun yalnız bir
+   *  hissəsidir. Persist bu halda siyahıda olmayanları "silinmiş" saymır. */
+  incomplete?: boolean;
   /** İstək sayı, ms cəmi və s. — telemetriya üçün opsional. */
   stats?: {
     requestCount?: number;

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/lib/auth";
 import { runStreamingScrape } from "@/lib/scrapers/orchestrator";
 import { PLATFORMS, type Platform } from "@/lib/scrapers/config";
@@ -38,6 +39,11 @@ export async function POST(req: Request) {
   }
 
   const result = await runStreamingScrape({ platforms });
+  try {
+    revalidatePath("/streaming", "layout");
+  } catch {
+    // ISR onsuz da 10 dəqiqəyə yeniləyir.
+  }
   const httpStatus = result.status === "FAILED" ? 502 : 200;
   return NextResponse.json(result, { status: httpStatus });
 }

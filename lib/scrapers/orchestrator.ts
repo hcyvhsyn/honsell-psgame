@@ -1,11 +1,12 @@
 import { prisma } from "@/lib/prisma";
 import type { Platform } from "@/lib/scrapers/config";
-import { netflixScraper } from "@/lib/scrapers/netflix";
+import { netflixJustWatchScraper } from "@/lib/scrapers/netflixJustWatch";
 import { primeScraper } from "@/lib/scrapers/prime";
 import { gainScraper } from "@/lib/scrapers/gain";
 import { persistPlatformScrape, type PersistDiff } from "@/lib/scrapers/persist";
 import { enrichTitlesWithTmdb, createTmdbCache } from "@/lib/scrapers/tmdbEnrich";
 import type { Scraper, ScraperResult } from "@/lib/scrapers/types";
+import { invalidateStreamingCatalog } from "@/lib/streamingCatalogCache";
 
 interface PlatformSummary {
   status: "SUCCESS" | "FAILED";
@@ -16,6 +17,8 @@ interface PlatformSummary {
   scrapedCount: number;
   durationMs?: number;
   requestCount?: number;
+  /** TMDB: neçə başlıq sorğulandı (matched+missed) / DB-dən hazır götürüldü. */
+  tmdb?: { queried: number; reused: number };
   warnings: string[];
   error?: string;
 }
@@ -34,7 +37,8 @@ export interface OrchestratorResult {
  * persist.ts öz siyahısında olmayan bütün HBOMAX sətirlərini `isAvailable=false` edərdi.
  * `lib/scrapers/hbomax.ts` faylı saxlanılır (geri qaytarmaq import + bu siyahı), amma çağırılmır.
  */
-const ALL_SCRAPERS: Scraper[] = [netflixScraper, primeScraper, gainScraper];
+// Netflix: JustWatch (uNoGS `netflixScraper` saxlanılıb, çağırılmır — bax netflixJustWatch.ts).
+const ALL_SCRAPERS: Scraper[] = [netflixJustWatchScraper, primeScraper, gainScraper];
 
 /**
  * Progress event — SSE route bunu UI-yə yayır. Tip-ə görə UI fərqli rəftar
@@ -57,9 +61,20 @@ export type ProgressEvent =
  *    hamısı uğursuz → FAILED.
  *  - `onEvent` verilibsə hər addımda progress yayır (SSE route üçün).
  */
+/**
+ * TMDB yeniləmə rejimi:
+ *  - `missing` (default) — yalnız DB-də hələ tam zənginləşdirilməmiş (yeni və ya
+ *    posteri/reytinqi/orijinal dili boş) başlıqlar sorğulanır. Gündəlik sinxron
+ *    bununla ~2000 sorğu yerinə onlarla sorğu atır.
+ *  - `all` — hamısı yenidən sorğulanır (TMDB reytinq/populyarlıq təzələnməsi;
+ *    həftəlik cron `?full=1`).
+ */
+export type TmdbRefreshMode = "missing" | "all";
+
 export async function runStreamingScrape(opts?: {
   platforms?: Platform[];
   onEvent?: (event: ProgressEvent) => void;
+  tmdbRefresh?: TmdbRefreshMode;
 }): Promise<OrchestratorResult> {
   const emit = opts?.onEvent ?? (() => {});
   const targets = opts?.platforms
@@ -80,7 +95,7 @@ export async function runStreamingScrape(opts?: {
 
   for (const scraper of targets) {
     emit({ type: "platformStart", platform: scraper.platform });
-    const summary = await runOne(scraper, run.id);
+    const summary = await runOne(scraper, run.id, opts?.tmdbRefresh ?? "missing");
     perPlatform[scraper.platform] = summary;
     totalScraped += summary.scrapedCount;
     totalUpserted += summary.added + summary.updated;
@@ -107,6 +122,10 @@ export async function runStreamingScrape(opts?: {
       summary: perPlatform as object,
     },
   });
+  // Kataloq indeksi (proses yaddaşı) növbəti sorğuda təzədən yüklənsin — reytinq/populyarlıq da
+  // dəyişmiş ola bilər (sıralama). Skript ayrı prosesdədirsə təsiri yoxdur — sayt 10 dəqiqəlik
+  // TTL ilə özü yeniləyir.
+  invalidateStreamingCatalog();
 
   const result: OrchestratorResult = {
     scrapeRunId: run.id,
@@ -118,7 +137,26 @@ export async function runStreamingScrape(opts?: {
   return result;
 }
 
-async function runOne(scraper: Scraper, scrapeRunId: string): Promise<PlatformSummary> {
+/** DB-də artıq tam zənginləşdirilmiş başlıqların IMDb ID-ləri — TMDB-yə təkrar getmir. */
+async function loadEnrichedImdbIds(imdbIds: string[]): Promise<Set<string>> {
+  if (imdbIds.length === 0) return new Set();
+  const rows = await prisma.streamingTitle.findMany({
+    where: {
+      externalId: { in: imdbIds },
+      posterUrl: { not: null },
+      tmdbRating: { not: null },
+      originalLanguage: { not: null },
+    },
+    select: { externalId: true },
+  });
+  return new Set(rows.map((r) => r.externalId).filter((x): x is string => !!x));
+}
+
+async function runOne(
+  scraper: Scraper,
+  scrapeRunId: string,
+  tmdbRefresh: TmdbRefreshMode
+): Promise<PlatformSummary> {
   try {
     const raw = await scraper.run();
     // Multi-region scraper-lər (Prime) ölkə başına bir nəticə qaytarır;
@@ -137,6 +175,8 @@ async function runOne(scraper: Scraper, scrapeRunId: string): Promise<PlatformSu
       scrapedCount: 0,
       requestCount: 0,
       durationMs: 0,
+      tmdbQueried: 0,
+      tmdbReused: 0,
     };
     const warnings: string[] = [];
     let anyFatal: string | undefined;
@@ -154,9 +194,23 @@ async function runOne(scraper: Scraper, scrapeRunId: string): Promise<PlatformSu
 
       // TMDB ilə zənginləşdir — poster/backdrop/təsvir. Tapılmayan və IMDb-siz
       // başlıqlar dəyişmədən keçir (JustWatch posteri saxlanılır).
-      const enriched = await enrichTitlesWithTmdb(result.titles, tmdbCache, warnings);
+      const skipImdbIds =
+        tmdbRefresh === "all"
+          ? undefined
+          : await loadEnrichedImdbIds([
+              ...new Set(result.titles.map((t) => t.imdbId).filter((x): x is string => !!x)),
+            ]);
+      const enriched = await enrichTitlesWithTmdb(result.titles, tmdbCache, warnings, { skipImdbIds });
 
-      const diff = await persistPlatformScrape(result.platform, result.country, enriched.titles);
+      agg.tmdbQueried += enriched.matched + enriched.missed;
+      agg.tmdbReused += enriched.reused;
+
+      const diff = await persistPlatformScrape(result.platform, result.country, enriched.titles, {
+        allowRemovals: !result.incomplete,
+      });
+      if (diff.removalsSkipped) {
+        warnings.push(`${result.platform}/${result.country}: silmə atlandı — ${diff.removalsSkipped}`);
+      }
       await writeChanges(scrapeRunId, result.platform, diff);
 
       agg.added += diff.added;
@@ -193,6 +247,7 @@ async function runOne(scraper: Scraper, scrapeRunId: string): Promise<PlatformSu
       updated: agg.updated,
       unchanged: agg.unchanged,
       scrapedCount: agg.scrapedCount,
+      tmdb: { queried: agg.tmdbQueried, reused: agg.tmdbReused },
       warnings,
       durationMs: agg.durationMs || undefined,
       requestCount: agg.requestCount || undefined,

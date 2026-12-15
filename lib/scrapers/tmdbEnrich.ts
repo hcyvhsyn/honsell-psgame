@@ -99,29 +99,75 @@ async function lookupByImdb(
   return enrichment;
 }
 
+/** `items` üzərində ən çox `limit` paralel işçi ilə `fn` icra edir. */
+async function runPool<T>(items: readonly T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const item = items[next++];
+      await fn(item);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker));
+}
+
+export interface EnrichOptions {
+  /** Bu IMDb ID-lər üçün TMDB sorğusu ATILMIR — DB-də artıq tam zənginləşdirilmiş
+   *  başlıqlar (gündəlik sinxronda yalnız yeni başlıqlar sorğulanır). Atılan
+   *  başlıqlar dəyişmədən keçir; persist mövcud title dəyərlərini saxlayır. */
+  skipImdbIds?: ReadonlySet<string>;
+  /** Paralel TMDB sorğu sayı. Default `SCRAPER_CONFIG.tmdbConcurrency`. */
+  concurrency?: number;
+}
+
 /**
  * Başlıqları TMDB ilə zənginləşdirir (in-place yox — yeni massiv qaytarır).
  *
- * IMDb ID olmayan və ya TMDB-də tapılmayan başlıqlar dəyişmədən keçir.
- * Tapılanlarda poster/backdrop/təsvir TMDB-dən yenilənir (poster üçün TMDB
- * üstün, yoxsa mövcud JustWatch posteri qalır).
+ * IMDb ID olmayan, `skipImdbIds`-də olan və ya TMDB-də tapılmayan başlıqlar
+ * dəyişmədən keçir. Tapılanlarda poster/backdrop/təsvir TMDB-dən yenilənir
+ * (poster üçün TMDB üstün, yoxsa mövcud JustWatch posteri qalır).
  *
- * @returns `{ titles, stats }` — zənginləşmiş başlıqlar + telemetriya.
+ * Sorğular unikal IMDb ID üzrə və paralel atılır (`concurrency`); nəticə sırası
+ * giriş sırası ilə eynidir.
+ *
+ * @returns `{ titles, matched, missed, skipped, reused }` — zənginləşmiş başlıqlar + telemetriya.
  */
 export async function enrichTitlesWithTmdb(
   titles: ScrapedTitle[],
   cache: TmdbCache = createTmdbCache(),
-  warnings: string[] = []
-): Promise<{ titles: ScrapedTitle[]; matched: number; missed: number; skipped: number }> {
+  warnings: string[] = [],
+  opts: EnrichOptions = {}
+): Promise<{ titles: ScrapedTitle[]; matched: number; missed: number; skipped: number; reused: number }> {
   const bearer = token();
   if (!bearer) {
     warnings.push("TMDB_ACCESS_TOKEN yoxdur — enrichment atıldı, JustWatch posterləri saxlanıldı.");
-    return { titles, matched: 0, missed: 0, skipped: titles.length };
+    return { titles, matched: 0, missed: 0, skipped: titles.length, reused: 0 };
   }
+  const skip = opts.skipImdbIds;
+
+  // Sorğulanmalı unikal IMDb ID-lər (ilk rast gəlinən növ ilə).
+  const pending = new Map<string, "MOVIE" | "SERIES">();
+  for (const t of titles) {
+    if (!t.imdbId || skip?.has(t.imdbId) || cache.has(t.imdbId) || pending.has(t.imdbId)) continue;
+    pending.set(t.imdbId, t.kind);
+  }
+
+  await runPool([...pending], opts.concurrency ?? SCRAPER_CONFIG.tmdbConcurrency, async ([imdbId, kind]) => {
+    let enrichment: TmdbEnrichment | null;
+    try {
+      enrichment = await lookupByImdb(imdbId, kind, bearer);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      warnings.push(`TMDB find ${imdbId} uğursuz: ${msg}`);
+      enrichment = null;
+    }
+    cache.set(imdbId, enrichment);
+  });
 
   let matched = 0;
   let missed = 0;
   let skipped = 0;
+  let reused = 0;
 
   const out: ScrapedTitle[] = [];
   for (const t of titles) {
@@ -130,19 +176,13 @@ export async function enrichTitlesWithTmdb(
       out.push(t);
       continue;
     }
-
-    let enrichment = cache.get(t.imdbId);
-    if (enrichment === undefined) {
-      try {
-        enrichment = await lookupByImdb(t.imdbId, t.kind, bearer);
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        warnings.push(`TMDB find ${t.imdbId} uğursuz: ${msg}`);
-        enrichment = null;
-      }
-      cache.set(t.imdbId, enrichment);
+    if (skip?.has(t.imdbId)) {
+      reused++;
+      out.push(t);
+      continue;
     }
 
+    const enrichment = cache.get(t.imdbId);
     if (!enrichment) {
       missed++;
       out.push(t);
@@ -163,5 +203,5 @@ export async function enrichTitlesWithTmdb(
     });
   }
 
-  return { titles: out, matched, missed, skipped };
+  return { titles: out, matched, missed, skipped, reused };
 }

@@ -1,3 +1,4 @@
+import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/lib/auth";
 import { runStreamingScrape, type ProgressEvent } from "@/lib/scrapers/orchestrator";
 import { PLATFORMS, type Platform } from "@/lib/scrapers/config";
@@ -46,6 +47,11 @@ export async function GET(req: Request) {
       }
       try {
         await runStreamingScrape({ platforms, onEvent: emit });
+        try {
+          revalidatePath("/streaming", "layout");
+        } catch {
+          // ISR onsuz da 10 dəqiqəyə yeniləyir.
+        }
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         emit({ type: "error", error: msg });
