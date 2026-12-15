@@ -97,7 +97,7 @@ ağır şəkillər** idi. Ölçmə: `/oyunlar` mobil — blur elementi 142 → 2
   düşsün; kart ekrandan çıxanda [StickyBuyBar](app/oyunlar/[slug]/StickyBuyBar.tsx) (< lg, alt menyunun üstündə).
   "PS Store-da bax" linki YOXDUR (müştərini Sony-yə göndərirdi). Referal sətri kataloq kartında YOX, yalnız burada.
 - **Ana səhifə sırası**: banner → güvən zolağı → flash deal → Populyar oyunlar (`fetchPopularGameCards`, lib/popularity
-  sırası) → Abunəliklər (matris + Netflix/Spotify vitrini) → dəstlər → rəylər (yığcam, `TestimonialsRail compact`,
+  sırası) → **Film və seriallar** karuseli → Abunəliklər (matris + Netflix/Spotify vitrini) → dəstlər → rəylər (yığcam, `TestimonialsRail compact`,
   filtr/səhifələmə `/reyler`-dədir) → FAQ. "Niyə biz" kartları və `SectionFlowDivider` zolaqları qəsdən çıxarılıb.
 - **Profil menyusu — 8 bənd** ([ProfileSidebar](components/ProfileSidebar.tsx)): Ümumi baxış, Sifarişlər, Abunəliklərim,
   Balans, PSN hesablarım, Favorilər, Referallar, Hesab məlumatları (+ "Qutu açılışları" yalnız tarixçəsi olana).
@@ -1599,7 +1599,7 @@ sorğu limiti yoxdur.
 | --- | --- |
 | TSV parse + ad seçimi (saf) | [lib/imdbDatasets.ts](lib/imdbDatasets.ts) + [scripts/imdbDatasets.test.ts](scripts/imdbDatasets.test.ts) |
 | İdxal runner-i | [scripts/importImdbData.ts](scripts/importImdbData.ts) — `npm run import:imdb` |
-| Kataloq loader-i | [app/streaming/(scraped)/loadScrapedTitles.ts](app/streaming/(scraped)/loadScrapedTitles.ts) |
+| Kataloq loader-i + keş | [lib/streamingCatalog.ts](lib/streamingCatalog.ts) (`loadCatalogEntries`), aşağıda "Kataloq — server tərəfli səhifələmə" |
 | Kart + reytinq seçimi | [components/ScrapedTitleCard.tsx](components/ScrapedTitleCard.tsx) |
 | Kataloq filtri/sıralaması | [app/streaming/(scraped)/ScrapedCatalogClient.tsx](app/streaming/(scraped)/ScrapedCatalogClient.tsx) |
 
@@ -1689,19 +1689,134 @@ Sətirlərin %99.9-u bizə aid deyil.
 İdxal köhnə `source="IMDB_AKAS"` sətirlərini silib yenidən yazır; **`MANUAL`/`TMDB`
 mənbəli adlara toxunmur** (admin əl düzəlişi idxalla silinməməlidir).
 
-⚠️ `/streaming/katalog` **prerender olunur** (`revalidate = 600`) və yeni sütunları
-sorğulayır — yəni miqrasiya tətbiq olunmayıbsa `next build`-in ÖZÜ sınır, sadəcə
-runtime yox. `/reels` ilə eyni tələdir; `deploy.yml` onsuz da `prisma migrate deploy`-u
+`/streaming/katalog` `force-dynamic`-dir (2026-12) — build vaxtı DB-yə getmir; yeni sütunu sorğulayan
+miqrasiya tətbiq olunmayıbsa səhifə runtime-da sınır. `deploy.yml` onsuz da `prisma migrate deploy`-u
 build-dən əvvəl işlədir.
 
 ## Vitrin
 
 - **Axtarış** `searchText` üzərində işləyir — `buildSearchText()` bütün dil
-  variantlarını kiçik hərfli tək sətirdə birləşdirir. Massiv yox, tək string:
-  kataloq RSC payload-una ~2000 başlıq düşür və client bir `includes()` ilə yoxlayır.
+  variantlarını kiçik hərfli tək sətirdə birləşdirir, server indeksi bir `includes()` ilə yoxlayır.
+  `searchText` brauzerə GETMİR (kart tipində yoxdur).
+- **Toolbar dizaynı (2026-12)** [ScrapedCatalogClient](app/streaming/(scraped)/ScrapedCatalogClient.tsx) oyun kataloqu
+  (`GameBrowser`) dilindədir: axtarış + sıralama + "Filtrlər" bir sətirdə (telefonda ikon), altında növ və
+  "Türkcə dublaj/altyazı" sürətli çipləri, panel = platforma + dil çipləri, aktiv filtrlər silinə bilən çip.
+  Açıq/tünd tema `dark:` ilə — sabit `#hex` tünd fon YAZMA (açıq temada oxunmaz blok olurdu).
+  ⚠️ Toolbar `relative z-20`-dir — yoxsa sıralama menyusu kartların (nişanları z-index-li) ARXASINDA açılır.
+  ⚠️ Default sıralama `popularity-desc`-dir və filtr SAYILMIR (köhnə kod `year-desc` ilə müqayisə edirdi →
+  heç nə seçilməmiş "Filtrlər 1" + "Sıfırla" görünürdü). Platforma filtri kataloqda 2+ platforma olanda görünür.
+  Çip sayı = "bunu seçsən neçə nəticə" (öz qrupundan başqa bütün filtrlər nəzərə alınır).
+- **Scroll donması (2026-12, ölçülüb):** kartda ~9 `backdrop-blur-md` var idi (platforma/növ nişanı, ⓘ, 6 dil
+  nişanı) → 60 kartda **542 blur qatı** + 60 `drop-shadow` filtri. Hamısı çıxarılıb (nişanların öz fonu var,
+  kartın altı 94% qara qradientdir). Başlıq kölgəsi `text-shadow`-dur. Posterlər `srcset` ilə
+  ([lib/streamingPoster.ts](lib/streamingPoster.ts)): telefonda `w342` (`sizes` qəsdən "114px" — DPR 3-də də),
+  lg+ `w500`; ⚠️ `w780`-i srcset-ə ƏLAVƏ ETMƏ (retina onu seçir, 60 kartda 1.5 → 5.5 MB oldu). Telefonda şəkil
+  yükü 3.5 → 1.9 MB. Şəbəkə `li`-ləri `content-visibility: auto` (ekrandan uzaq kart çəkilmir). Telefon kartında
+  dil nişanları 91px-ə sığmalıdır (`LanguageSlots` sm: min-w 1.6rem, ara 3px) — yoxsa sütun kimi düzülür.
 - **Sıralama** xam reytinqlə DEYİL, `ratingRankScore()` çəkili balı ilə (IMDb
   Top-250 formulu). Xam reytinq işlətsək 8 səsli "10.0" başlıqlar siyahının başını
   tutur — kataloqda belələri çoxdur.
+
+# Kataloq — server tərəfli səhifələmə (2026-12)
+
+Netflix ilə kataloq ~10 000 başlıqdır — əvvəl `/streaming/katalog` HAMISINI brauzerə göndərirdi (4.7 MB HTML,
+`take: 8000` ~2000-ni kəsirdi). İndi axtarış/filtr/sıralama/çip sayları SERVERDƏDİR, brauzer 60-lıq səhifə alır.
+
+| Qat | Fayl |
+| --- | --- |
+| Tiplər + URL parametrləri (client-safe) | [lib/streamingCatalogShared.ts](lib/streamingCatalogShared.ts) |
+| Mühərrik (saf: bit maskaları, əvvəlcədən sıralanmış sıralar) | [lib/streamingCatalogIndex.ts](lib/streamingCatalogIndex.ts) |
+| Proses yaddaşı keşi + `invalidateStreamingCatalog()` (prisma-sız) | [lib/streamingCatalogCache.ts](lib/streamingCatalogCache.ts) |
+| DB yükləyicisi + `getStreamingCatalogPage` | [lib/streamingCatalog.ts](lib/streamingCatalog.ts) |
+| API | `GET /api/streaming/catalog?q=&kind=&platform=NETFLIX,PRIME&lang=tr-dub&sort=&offset=` |
+| Reytinq (saf, server də işlədir) | [lib/streamingRating.ts](lib/streamingRating.ts) |
+| Test (köhnə client alqoritmi ilə 400 təsadüfi müqayisə) | `npm run test:catalog` |
+
+- **Bütün kataloq proses yaddaşındadır** (`globalThis`, ~10k başlıq ~1 s-də yüklənir, sorğu ~20 ms). 10 dəq TTL,
+  köhnəsi dərhal qaytarılır, yenisi fonda (stale-while-revalidate). `runStreamingScrape` və `revalidateStreaming()`
+  (admin başlıq dəyişikliyi, HBO proyeksiyası) `invalidateStreamingCatalog()` çağırır. Ayrı prosesdəki skript
+  (`scrape:prime`, `import:imdb`) indeksi sıfırlaya bilmir — sayt 10 dəqiqəyə özü yeniləyir.
+- **URL = API parametrləri** (`parseCatalogParams` / `catalogSearchParams`, default-lar yazılmır). Client filtr
+  dəyişəndə `history.replaceState` edir — kataloqa aid olmayan parametrlər (`utm_*`) QALIR (`CATALOG_URL_KEYS`).
+  Paylaşılan link server-də eyni nəticə ilə render olunur. Axtarış 250 ms gecikmə ilə gedir.
+- ⚠️ Server kodu "use client" faylından **funksiya** import edə bilməz (client reference gəlir) — `displayRating` /
+  `ratingRankScore` buna görə `lib/streamingRating.ts`-ə köçüb, `ScrapedTitleCard` yenidən export edir.
+- ⚠️ Mühərrikdə sorğu vaxtı sıralama YOXDUR — 5 sıralama indekslənəndə bir dəfə hesablanır (11k başlıqda
+  `localeCompare` yüz millisaniyələr çəkərdi). Yeni sıralama = `CATALOG_SORTS` + `orders`-ə sətir.
+- Ölçü (lokal, 10 026 başlıq): səhifə HTML 4.75 MB → ~0.4 MB (dev), filtr sorğusu ~27 KB; telefonda (CPU 4×)
+  uzun tapşırıq 5 → 1, bloklanma 430 → 260 ms.
+
+# Prime Video + Netflix AZ kataloqu — avtomatik gündəlik sinxron (2026-12)
+
+Mənbə JustWatch (AZ, package `prv` / `nfx`, yalnız `FLATRATE`) → TMDB → `ContentAvailability(platform=PRIME|NETFLIX,
+country=AZ)` → `/streaming/katalog`. Brauzer/giriş tələb etmir, prod serverdə özü işləyir.
+
+```
+GET /api/cron/streaming          # gündəlik (crontab), ~80 s: Prime + Netflix, yalnız yeni başlıqlar TMDB-yə
+GET /api/cron/streaming?full=1   # həftəlik, ~10 dəq: bütün TMDB reytinq/populyarlıq təzələnir
+npm run scrape:prime [-- --full] # eyni iş lokal (DATABASE_URL hara baxırsa ora yazır!)
+npm run test:justwatch
+```
+
+Serverin crontab-ı (digər cron-lar kimi, `Authorization: Bearer $CRON_SECRET`):
+```
+30 3 * * * curl -fsS -m 30 -H "Authorization: Bearer $CRON_SECRET" https://honsell.site/api/cron/streaming
+30 4 * * 0 curl -fsS -m 30 -H "Authorization: Bearer $CRON_SECRET" "https://honsell.site/api/cron/streaming?full=1"
+```
+Route **dərhal 202** qaytarır, iş fonda gedir (nginx/Cloudflare uzun sorğunu kəsir). Nəticə `ScrapeRun`-a
+yazılır (admin → Streaming → Scrape) və konsola `[cron/streaming] …` sətri düşür. Son 30 dəqiqədə
+`RUNNING` run varsa 409 qaytarır.
+
+| Ölçü (2026-12, AZ) | Köhnə | İndi |
+| --- | --- | --- |
+| Başlıq | 1960 (215 itirdi) | **2175** (1224 film + 951 serial) |
+| İlk/tam run | ~13+ dəq (TMDB ardıcıl) | ~100 s (TMDB 8 paralel) |
+| Gündəlik run | — (cron yox idi) | **~12 s** (23 JustWatch + ~170 TMDB sorğu) |
+| Netflix | 0 (uNoGS çağırılmırdı) | **7912** (4524 film + 3392 serial-ın) — Prime + Netflix gündəlik **~80 s** |
+
+⚠️ **JustWatch `popularTitles` ~2000 nəticədə kəsilir.** `totalCount` düzgün rəqəmi deyir, amma
+`hasNextPage` 2000-dən sonra `false` olur — film+serial bir sorğuda çəkiləndə ən az populyar 215
+başlıq SAKİTCƏ itirdi. İndi [justwatch.ts](lib/scrapers/justwatch.ts) `collectJustWatchCatalog()`
+film/serialı ayrı kovada çəkir, kova yenə kəsilsə il aralığını ikiyə bölür (bölünməmiş sorğunun
+nəticəsi də qalır — ili olmayan başlıqlar yalnız orada görünür). Kataloq böyüsə də özü uyğunlaşır.
+
+⚠️ **Tavana çatan son səhifədə JustWatch `totalCount: 0` qaytarır.** Kod səhifələr arasında ƏN BÖYÜK
+`totalCount`-u saxlayır — əvvəl sonuncunu götürürdü və Netflix-də il bölgüsü heç işə düşmürdü (7916-nın 3800-ü).
+İl kovası ilk səhifədə 1800-dən böyük görünsə səhifələnmədən dərhal bölünür (Netflix 287 → 137 sorğu).
+
+**Netflix (2026-12, cron-dadır):** [netflixJustWatch.ts](lib/scrapers/netflixJustWatch.ts) — eyni JustWatch boru
+xətti (package `nfx`). İlk run (~8k yeni başlıq TMDB-yə) gündəlik rejimdə də ~6–7 dəq çəkir, sonra ~80 s.
+Köhnə uNoGS ([netflix.ts](lib/scrapers/netflix.ts), RapidAPI) saxlanılıb, çağırılmır. Admin "Scrape" düyməsi və
+`POST /api/scrape` (default `NETFLIX, PRIME`) da bu yolu işlədir.
+
+**HBO Max JustWatch-da AZ üçün YOXDUR** (AZ package siyahısında yoxdur, `max`/`hbm` = 0) — HBO yalnız Mac
+kollektoru ilə gəlir (aşağıda "HBO Max kollektoru").
+
+```
+npm run scrape:prime -- --netflix   # yalnız Netflix
+npm run scrape:prime -- --all       # Prime + Netflix
+```
+
+⚠️ **Silmə qoruması** ([persist.ts](lib/scrapers/persist.ts)): səhifə xətası (`ScraperResult.incomplete`)
+və ya əvvəlki aktiv sayın yarısından az nəticə gələndə "yoxa çıxanlar" `isAvailable=false` EDİLMİR —
+yoxsa JustWatch-ın bir gecəlik xətası saytdakı kataloqu yarıya endirərdi. Xəbərdarlıq run xülasəsinə düşür.
+
+⚠️ TMDB `missing` rejimi DB-də `posterUrl` + `tmdbRating` + `originalLanguage` dolu olanları ötürür.
+TMDB-də datası olmayan ~170 başlıq hər gün yenidən sorğulanır — bu gözləniləndir (~8 s).
+
+⚠️ JustWatch-ın AZ datası Prime-ın öz AZ storefront-u ilə **avtomatik müqayisə olunmur** (HBO kimi
+player validasiyası yoxdur). Dil siyahısı JustWatch-dandır.
+
+**Ana səhifə karuseli** ([HomeFilmsShowcase](components/HomeFilmsShowcase.tsx) + oxlar [HomeFilmsRail](components/HomeFilmsRail.tsx),
+seçim [lib/homeFilms.ts](lib/homeFilms.ts), data [lib/homeFilmsData.ts](lib/homeFilmsData.ts), test `npm run test:homefilms`):
+TMDB populyarlığına görə 18 başlıq (Netflix / Prime / HBO — Gain yox; film/serial növbə ilə, reytinq ≥ 6 və kifayət qədər səs), Filmlər/Seriallar çipləri
+`/streaming/katalog?kind=…`-a, kart detal səhifəsinə, sonuncu kart kataloqa aparır. Satış bloku DEYİL. Server komponentidir
+(client JS yalnız oxlar), posterlər kiçik ölçüdə (`smallPosterUrl`: TMDB `w342`, JustWatch `s332` webp) və `loading="lazy"`.
+Panel hər iki temada tünddür — rənglər `style`-dadır (açıq tema `.text-white`/`.bg-black`-i yenidən rəngləyir).
+Ayrıca 30 dəq keşdədir (`home-films-v1`) — `home-page-data-vN` açarına toxunmur. 6-dan az kart → bölmə gizlənir.
+
+⚠️ Yeni başlıqların IMDb reytinqi/çoxdilli adları cron-a daxil deyil — `npm run import:imdb` ayrıca
+işlədilir; o vaxta qədər kart TMDB reytinqini göstərir (`displayRating()`).
 
 # HBO Max kollektoru (AZ kataloqu + real dublyaj/altyazı)
 
