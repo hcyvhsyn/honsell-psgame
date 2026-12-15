@@ -9,6 +9,7 @@ import { useSecondTicker } from "@/lib/useSecondTicker";
  * Müştəri bizə yazmadan kodu özü görür. Blok açılanda 3 dəqiqə ərzində hər 5 saniyədən bir yoxlanılır —
  * kod Netflix-də istənəndən ~20–40 san. sonra gəlir (mail → CRM yığıcısı → link oxunur).
  * Ortaq hesabda bütün otaqlar eyni kodları görür — profil və cihaz yazılır ki, müştəri özününkünü tanısın.
+ * Profil → Kömək də işlədir ("TV kod istəyir" həllinin içində, bir neçə otaq varsa `label` ilə).
  */
 
 type NetflixCode = {
@@ -40,7 +41,7 @@ function leftLabel(expiresAt: string, now: number): string | null {
   return `${m}:${String(s).padStart(2, "0")} qalıb`;
 }
 
-export function NetflixCodesBox({ itemRef }: { itemRef: string }) {
+export function NetflixCodesBox({ itemRef, label = "Netflix kodu" }: { itemRef: string; label?: string }) {
   const [open, setOpen] = useState(false);
   const [codes, setCodes] = useState<NetflixCode[]>([]);
   const [loading, setLoading] = useState(false);
@@ -112,7 +113,7 @@ export function NetflixCodesBox({ itemRef }: { itemRef: string }) {
         className="inline-flex items-center gap-2 rounded-xl border border-zinc-200 px-3 py-2 text-sm font-bold text-zinc-800 transition hover:border-violet-400/60 dark:border-white/10 dark:text-zinc-100"
       >
         <ShieldCheck className="h-4 w-4 text-violet-600 dark:text-violet-300" aria-hidden />
-        Netflix kodu
+        {label}
         <ChevronDown className={`h-4 w-4 transition ${open ? "rotate-180" : ""}`} aria-hidden />
       </button>
 

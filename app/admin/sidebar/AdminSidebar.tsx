@@ -16,6 +16,7 @@ import {
   Image as ImageIcon,
   ClipboardList,
   ListChecks,
+  LifeBuoy,
   HelpCircle,
   LayoutGrid,
   Menu,
@@ -73,6 +74,7 @@ type IconName =
   | "Crown"
   | "UserPlus"
   | "ImageIcon"
+  | "LifeBuoy"
   | "ClipboardList"
   | "ListChecks"
   | "HelpCircle"
@@ -153,6 +155,7 @@ const ICONS: Record<IconName, React.ComponentType<{ className?: string }>> = {
   Crown,
   UserPlus,
   ImageIcon,
+  LifeBuoy,
   ClipboardList,
   ListChecks,
   HelpCircle,

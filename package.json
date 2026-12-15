@@ -63,7 +63,8 @@
     "db:deploy": "prisma migrate deploy",
     "postinstall": "prisma generate",
     "test:phonecountry": "tsx scripts/phoneCountry.test.ts",
-    "test:notifications": "tsx scripts/notifications.test.ts"
+    "test:notifications": "tsx scripts/notifications.test.ts",
+    "test:help": "tsx scripts/helpCenter.test.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1073.0",

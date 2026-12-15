@@ -14,6 +14,7 @@ import {
   Heart,
   Gamepad2,
   Package,
+  LifeBuoy,
   type LucideIcon,
 } from "lucide-react";
 import { clearCachedSession } from "@/components/SessionProvider";
@@ -27,7 +28,7 @@ type Item = {
 };
 
 /**
- * Profil menyusu — 8 bənd (2026-11 sadələşdirmə).
+ * Profil menyusu — 9 bənd (2026-11 sadələşdirmə; 2026-12 "Kömək" — problem həlli videoları).
  * - "Aktiv abunəliklər" + "Netflix / Spotify abunəliklərim" → "Abunəliklərim" (/profile/abunelikler;
  *   bu URL CRM giriş/ödəniş axınlarında işlənir, ona görə əsas odur, /profile/subscriptions yönlənir).
  * - "Hədiyyə kart" → Balans səhifəsinin içində (kod cüzdana köçür).
@@ -39,6 +40,7 @@ const ITEMS: Item[] = [
   { href: "/profile", label: "Ümumi baxış", icon: LayoutDashboard },
   { href: "/profile/orders", label: "Sifarişlər", icon: Receipt },
   { href: "/profile/abunelikler", label: "Abunəliklərim", icon: Crown, also: ["/profile/subscriptions"] },
+  { href: "/profile/komek", label: "Kömək", icon: LifeBuoy },
   { href: "/profile/wallet", label: "Balans", icon: Wallet, also: ["/profile/hediyye-kart"] },
   { href: "/profile/profiles", label: "PSN hesablarım", icon: Gamepad2, also: ["/profile/accounts"] },
   { href: "/profile/favorites", label: "Favorilər", icon: Heart },

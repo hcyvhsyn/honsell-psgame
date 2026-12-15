@@ -13,13 +13,13 @@ import {
   SubBrandIcon,
   daysLeftOf,
   fmtBakuDate,
-  problemMessage,
   subBrandOf,
   type SiteCardSlot,
   type SubBrand,
 } from "@/components/profile/subscriptionUi";
 import AutoRenewToggle from "./AutoRenewToggle";
 import { serviceProductTitle } from "@/lib/serviceProductTitle";
+import { helpHref, helpServiceOfBrand } from "@/lib/help/shared";
 
 /**
  * Saytdan alınan abunəliklər (PS Plus / EA Play — cüzdandan avtomatik uzanma; saytdan alınmış streaming;
@@ -234,13 +234,8 @@ export function SiteActiveCardView({ card: c, walletCents }: { card: SiteActiveC
       </div>
       <div className="mt-4 space-y-3">
         <div className="flex flex-wrap gap-2">
-          <ProblemLink
-            message={problemMessage({
-              title: c.title,
-              account: c.kind === "renewable" && c.psnEmail ? `PSN ${c.psnEmail}` : null,
-              endDate: fmtBakuDate(c.expiresAt),
-            })}
-          />
+          {/* Kömək bu kartı `site:<id>` ilə tanıyır (app/profile/komek — sayt abunəliklərini özü yükləyir). */}
+          <ProblemLink href={helpHref({ ref: `site:${c.id}`, service: helpServiceOfBrand(c.brand) })} />
         </div>
         <LoginGuide steps={siteGuide(c)} />
       </div>

@@ -2374,6 +2374,61 @@ model PlatformGuide {
 
 /// Aktivləşdirmə addımları — public səhifələrdə «Məhsul necə aktivləşdirilir?»
 /// bölməsi nömrələnmiş timeline kimi buradan render olunur (hədiyyə kartları
+/// Problem həlli bələdçisi (Profil → Kömək, 2026-12). Müştəri problemi telefonda / TV-də görəndə bizə yazmadan
+/// saytda tapır: xidmət → cihaz → "ekranda nə görürsən?" → video + addımlar → "həll olundu?".
+/// Admin: /admin/help-articles. Saf qaydalar: lib/help/shared.ts.
+model HelpArticle {
+  id             String                @id @default(cuid())
+  slug           String                @unique
+  /// netflix | spotify | youtube | prime | hbo | playstation | ea | general (lib/help/shared.ts → HELP_SERVICES)
+  service        String
+  /// PHONE | TV | COMPUTER | TABLET | CONSOLE — boş massiv = bütün cihazlar
+  devices        String[]              @default([])
+  /// CRM abunəlik növü (SLOT | FAMILY | SI | NI | PS …) — boş = hamısı
+  kinds          String[]              @default([])
+  /// LOGIN | CODE | PROFILE | PLAYBACK | SUBSCRIPTION | OTHER — siyahıda qrup başlığı
+  category       String                @default("OTHER")
+  /// Müştəri dilində problem — "TV təsdiq kodu istəyir"
+  title          String
+  /// Ekrandakı yazı (istənilən dildə) — axtarış və "ekranda belə yazılır" üçün
+  screenText     String?
+  /// Problemin ekran görüntüsü — müştəri öz ekranı ilə müqayisə edir
+  screenshotUrl  String?
+  /// Video: R2 faylı (/cdn/help/...) və ya YouTube linki
+  videoUrl       String?
+  videoPosterUrl String?
+  /// Həll addımları, sıra ilə
+  steps          String[]              @default([])
+  /// Kartdakı funksiyaya qısayol: NETFLIX_CODE | CREDENTIALS | RENEW
+  action         String?
+  /// Müştəri özü tam həll edə bilmir — "bizə yaz" düyməsi əvvəlcədən görünür
+  needsSupport   Boolean               @default(false)
+  isActive       Boolean               @default(true)
+  sortOrder      Int                   @default(0)
+  views          Int                   @default(0)
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+  feedback       HelpArticleFeedback[]
+
+  @@index([service, isActive, sortOrder])
+}
+
+/// "Problem həll olundu?" cavabı — istifadəçi başına məqalədə bir sətir (fikrini dəyişsə yenilənir).
+/// Admin həll faizinə baxıb pis videonu dəyişir.
+model HelpArticleFeedback {
+  id        String      @id @default(cuid())
+  articleId String
+  article   HelpArticle @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  userId    String
+  solved    Boolean
+  device    String?
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  @@unique([articleId, userId])
+  @@index([articleId, solved])
+}
+
 /// səhifəsi). `PlatformGuide`-dan fərqi: bu bir mətn bloku deyil, SIRALI
 /// addımlardır və hər addımın öz ekran görüntüsü ola bilər — admin şəkilləri
 /// R2-yə yükləyir, `imageUrl` public URL saxlayır.

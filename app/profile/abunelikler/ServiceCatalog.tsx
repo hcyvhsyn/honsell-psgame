@@ -52,7 +52,7 @@ export async function ServiceCatalog() {
   const services = await resolveServices();
   return (
     <section aria-labelledby="yeni-abunelik" className="space-y-3">
-      <h2 id="yeni-abunelik" className="px-1 text-base font-black text-zinc-900 dark:text-white">
+      <h2 id="yeni-abunelik" className="scroll-mt-28 px-1 text-base font-black text-zinc-900 dark:text-white">
         Yeni abunəlik
       </h2>
       <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">

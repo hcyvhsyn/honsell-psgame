@@ -99,8 +99,8 @@ ağır şəkillər** idi. Ölçmə: `/oyunlar` mobil — blur elementi 142 → 2
 - **Ana səhifə sırası**: banner → güvən zolağı → flash deal → Populyar oyunlar (`fetchPopularGameCards`, lib/popularity
   sırası) → **Film və seriallar** karuseli → Abunəliklər (matris + Netflix/Spotify vitrini) → dəstlər → rəylər (yığcam, `TestimonialsRail compact`,
   filtr/səhifələmə `/reyler`-dədir) → FAQ. "Niyə biz" kartları və `SectionFlowDivider` zolaqları qəsdən çıxarılıb.
-- **Profil menyusu — 8 bənd** ([ProfileSidebar](components/ProfileSidebar.tsx)): Ümumi baxış, Sifarişlər, Abunəliklərim,
-  Balans, PSN hesablarım, Favorilər, Referallar, Hesab məlumatları (+ "Qutu açılışları" yalnız tarixçəsi olana).
+- **Profil menyusu — 9 bənd** ([ProfileSidebar](components/ProfileSidebar.tsx)): Ümumi baxış, Sifarişlər, Abunəliklərim,
+  Kömək, Balans, PSN hesablarım, Favorilər, Referallar, Hesab məlumatları (+ "Qutu açılışları" yalnız tarixçəsi olana).
   Telefonda tək sətirlik üfüqi lentdir (`<aside>`-dakı `min-w-0` VACİBDİR — yoxsa lent grid-i ≈1150px-ə uzadıb
   səhifəni yana sürüşdürür) və "Çıxış" orada da var. Birləşdirilmiş köhnə ünvanlar yönləndirilir:
   `/profile/subscriptions` → `/profile/abunelikler` (e-poçtlar), `/profile/hediyye-kart` → `/profile/wallet#hediyye-kart`
@@ -111,14 +111,17 @@ ağır şəkillər** idi. Ölçmə: `/oyunlar` mobil — blur elementi 142 → 2
   abunəliklər bir siyahıda** — saytdan alınanlar ([SiteSubscriptions](app/profile/abunelikler/SiteSubscriptions.tsx)
   `siteCardSlots` — server-də render olunmuş kart node-ları) + WhatsApp ilə alınanlar (CRM) `AbunelikClient mode="profile"`-da
   qarışıq: hazırlananlar → aktivlər (ən tez bitən yuxarıda) → bitmişlər. CRM-ə ötürülmüş sayt sifarişinin kartı
-  (`metadata.crmSyncedAt`) CRM siyahısı yüklənəndə gizlənir — dublikat olmasın. Hər kartda **"Problem var?"** (hazır mətnli
-  WhatsApp: abunəlik, hesab, bitmə tarixi — şifrə YOX; `problemMessage`) və **"Necə daxil olum?"** (`crmLoginGuide` —
+  (`metadata.crmSyncedAt`) CRM siyahısı yüklənəndə gizlənir — dublikat olmasın. Hər kartda **"Problem var?"** (2026-12-dən
+  birbaşa WhatsApp DEYİL — kartın abunəliyi seçilmiş halda **Profil → Kömək**-ə aparır, aşağıya bax) və **"Necə daxil olum?"** (`crmLoginGuide` —
   növə görə 2–4 addım, CRM aktivləşmə mesajlarına uyğun) → bütün bitmişlər bir `<details>` blokunda → ən aşağıda **"Yeni abunəlik" — satdığımız BÜTÜN xidmətlər** ([ServiceCatalog](app/profile/abunelikler/ServiceCatalog.tsx):
   Netflix, Spotify, YouTube, Prime Video, HBO Max, PS Plus, EA Play). Saytda satılmayan xidmət (streaming üçün admin
   "Saytda satılır" — `isStreamingSlugOpen`) bağlı səhifəyə yox, hazır mətnli WhatsApp-a aparır. Yeni xidmət = `SERVICES`-ə sətir. Kart qabığı **`honsell-glow-card`** (globals.css — navbar-ın
   bənövşəyi çərçivə + kölgəsi, blur-suz; `bg-*`/`border-*` ilə üst-üstə yazma). Ortaq hissələr
   [subscriptionUi](components/profile/subscriptionUi.tsx): brend ikonu, sağda iri "N gün qalıb". Yeniləmə düyməsi **"Uzat"**
   adlanır ("Yenilə" siyahını təzələyən düymə ilə qarışırdı); xidmət haqqı düymənin altında bir sətirdir — silmə.
+- **Abunəliklərim başlığında** "Kömək" və "Yeni abunəlik" (`#yeni-abunelik` — `ServiceCatalog`) qısayolları var (2026-12).
+  Kartın üstündə **`CardIssueNotice`**: CRM slotu "problemli" işarələyibsə (`problem`) və ya karta aid açıq müraciət
+  (`tickets[].refs`) varsa — "hesabda problem var, yeni kabinet veriləcək / üzərində işləyirik, № PRB-…".
 - **Profildə şəxsi məlumat**: referal sahibinə dəvət olunanın tam e-poçtu və xərci GÖSTƏRİLMİR (ad / `ab***@domen`
   + alış sayı). "Profil natamamdır" yalnız ad + telefona görədir — doğum tarixi/cinsiyyət heç yerdə işlənmir.
 - Müştəri UI-da pul: `fmtManat` ("₼"); `fmtAzn` ("AZN") admin və e-poçt üçündür ([lib/format.ts](lib/format.ts)).
@@ -1364,6 +1367,12 @@ daxil olmuş istifadəçini profilə yönləndirir. Giriş səhifəsində "Whats
   kodları görür (profil + cihaz yazılır). Link HEÇ VAXT gəlmir — o, Netflix hesabına giriş edilmiş səhifə açır.
 - **"Bitişdə nə edək?"** (Netflix kabineti / Family kartında, `RenewalPlanControl`): Davam edəcəm / Xəbərdarlıq
   istəyirəm / Davam etməyəcəm → `POST /api/abunelik/renewal-intent` → CRM `POST /api/partner/renewal-intent`. CRM-in
+- **Poçtu qoşulmayan Netflix hesabı** (2026-12): CRM hər Netflix otağı üçün `netflixCodes: "auto" | "manual"` göndərir
+  (CRM `lib/netflix-codes/delivery.ts`: poçt birbaşa bağlı və ya yığıcı Gmail-ə yönləndirmə işləyir + yığıcı son 15 dəq.
+  oxunub + kod worker-i açıq). `"manual"` → kartda və Kömək-in "kod istəyir" həllində `NetflixCodesBox` YOX,
+  [NetflixCodeManualNotice](components/abunelik/NetflixCodeManualNotice.tsx): "kod sənin e-poçtuna yox, hesabın poçtuna
+  gedir, poçt qoşulmayıb — adminə yaz" + hazır mesaj (`netflixCodeRequestMessage`: otaq, hesab, cihaz). Müştəri boş
+  yerə "kod mail-ə gələcək" deyə gözləməsin. Sahə yoxdursa (köhnə CRM) — "auto" kimi (köhnə davranış).
   WhatsApp sualı ("1 / 2 / 3", CRM `lib/renewal-question/`) ilə EYNİ nəticə — Kanban niyyəti; "davam edəcəm" deyənə üç
   xəbərdarlıq yox, bitmə günü yalnız ödəniş linki gedir. Seçim yalnız CRM `renewalPlan` göndərəndə görünür (SLOT/FAMILY,
   bitməmiş) və avtomatik uzatma açıq olanda gizlənir. Saytdan seçəndə WhatsApp mesajı getmir.
@@ -1384,6 +1393,47 @@ daxil olmuş istifadəçini profilə yönləndirir. Giriş səhifəsində "Whats
 Daxil olmuş istifadəçiyə header-də zəng ([NotificationBell](components/notifications/NotificationBell.tsx)): **Netflix kodları**
 (canlı, kopyalanır, geri sayım), abunəlik **bitir** (≤3 gün) / **bitdi** (son 7 gün), ortaq hesabın **şifrəsi dəyişdi**
 (səbəb ilə), saytdan **yeniləmə uzadıldı / uzadılmadı**, saytdan alınan abunəliyin (PS Plus…) bitməsi.
+
+# Profil → Kömək — problem həlli videoları (2026-12)
+
+Məqsəd: müştəri problemi telefonda / TV-də görəndə **bizə yazmadan** saytda həll etsin. `/profile/komek`
+([page](app/profile/komek/page.tsx) + [HelpCenterClient](components/help/HelpCenterClient.tsx)):
+**abunəlik** (öz abunəlikləri: sayt + CRM; və ya xidmət) → **cihaz** (telefon / TV / kompüter / planşet / PlayStation) →
+**"ekranda nə görürsən?"** (ekran görüntüsü + yazı ilə siyahı, kateqoriya qrupları) → **video + addımlar + qısayol** →
+**"Problem həll olundu?"** → olmadısa hazır mətnli WhatsApp (`helpSupportMessage`: abunəlik, hesab, cihaz, problem,
+"addımları etdim" — şifrə YOX). Üstdə axtarış ("household", "kod istəyir" — diakritika sayılmır) və **Müraciətlərin**.
+
+| Qat | Fayl |
+| --- | --- |
+| Saf qaydalar (uyğunluq, cihazlar, qruplar, axtarış, YouTube id, URL vəziyyəti, mesaj) | [lib/help/shared.ts](lib/help/shared.ts) — `npm run test:help` |
+| Oxuma (keş tag `help-articles`, 10 dəq.) | [lib/help/server.ts](lib/help/server.ts) |
+| Hazır qaralamalar (PASSİV yaranır) | [lib/help/defaults.ts](lib/help/defaults.ts) |
+| Data | `HelpArticle` (+ `HelpArticleFeedback` — istifadəçi başına "həll oldu/olmadı") |
+| Admin | `/admin/help-articles` (Məzmun → Məlumat səhifələri) — API `/api/admin/help-articles` (+ `image-upload`, `video-upload`) |
+| Rəy / baxış | `POST /api/help/feedback` |
+| Müraciətlər UI | [components/help/supportTickets.tsx](components/help/supportTickets.tsx) |
+
+- **Vəziyyət URL-dədir**: `?ref=&xidmet=&cihaz=&problem=` (`cihaz=hamisi` — "bilmirəm"). Geri düyməsi işləyir; operator
+  müştəriyə konkret həllin linkini göndərə bilər (`/profile/komek?problem=<slug>` — admin siyahısında görünür).
+  Kartlardan: CRM `?ref=slot:…&xidmet=netflix`, sayt kartı `?ref=site:<id>` (sayt abunəliklərini səhifə özü yükləyir).
+- **Uyğunluq**: məqalənin `devices` / `kinds` boşdursa hamısına aiddir; `service = general` (ödəniş, sayt) hər xidmətin
+  siyahısının sonunda çıxır. Cihaz addımı yalnız 2+ cihaz varsa göstərilir (`deviceOptions`).
+- **Qısayollar** (`action`): `NETFLIX_CODE` — həllin içində `NetflixCodesBox` (seçilmiş otaq, yoxsa bütün aktiv Netflix
+  otaqları, `label` ilə); `CREDENTIALS` → `/profile/abunelikler?bax=<ref>` (kart vurğulanır, giriş məlumatları açıq
+  gəlir — `parseCardRef`); `RENEW` → `?uzat=<ref>`. `needsSupport` — "bizə yaz" addımların altında dərhal görünür.
+- **Video**: admin MP4/WEBM yükləyir (R2 `help/`, 200 MB, `/cdn/` ilə Range/206) və ya YouTube linki yapışdırır. Yükləmədə
+  HEVC bloklanır (`detectVideoCodec` — Chrome/Android oynatmır; iPhone-da "Ən uyğun" format) və 1-ci saniyədən poster
+  çıxarılır. YouTube iframe yalnız basanda yüklənir (youtube-nocookie).
+- **Hazır qaralamalar** öz proseslərimizdən yazılıb (Netflix TV "Netflix Evi" kodu → "Netflix Evini yenilə"-yə BASMA,
+  şifrə dəyişib → kartdakı şifrə + səbəb, PIN, Family dəvəti, PS lisenziyaları bərpa, ödəniş keçdi uzanmadı). Admin
+  "Hazır qaralamaları əlavə et" ilə PASSİV yaradır (slug-a görə, mövcudlara toxunmur) — video + ekran görüntüsü əlavə
+  edib aktiv edir. `screenText` qaralamada yalnız açar sözlərdir — real ekran yazısı ilə əvəz et.
+- **Statistika**: admin siyahısında baxış, 👍/👎 və həll faizi (<50% qırmızı) — pis videonu dəyiş.
+- **Müraciətlər** (CRM `GET /api/partner/support-tickets?phone=` → `fetchCrmSupportTickets`, `/api/abunelik/subscriptions`
+  cavabında `tickets`; CRM köhnədirsə / xəta → boş siyahı, səhifə sınmır): müştərinin biletləri (kod `PRB-…`, növ,
+  mərhələ Qəbul olunub / Üzərində işləyirik / Gözləmədə / Həll olundu, təxmini vaxt; həll olunanlar 14 gün) və otağı
+  olan hesabdakı AKTİV hesab problemləri (`scope: "ACCOUNT"`, `refs`). Daxili qeyd, kart məlumatı, işçi adı GƏLMİR.
+  CRM slot `problem` işarəsi (`hasProblem`) də Kömək-də və kartda göstərilir — mətn CRM `streaming_slot_problem` ilə eynidir.
 
 - **Ayrıca bildiriş cədvəli YOXDUR** — siyahı hər sorğuda mövcud datadan qurulur: [lib/notifications/shared.ts](lib/notifications/shared.ts)
   (saf, `npm run test:notifications`) + [server.ts](lib/notifications/server.ts) (CRM `customer-subscriptions` 3 dəq.,

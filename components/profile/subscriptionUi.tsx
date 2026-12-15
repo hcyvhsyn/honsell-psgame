@@ -1,5 +1,5 @@
+import Link from "next/link";
 import { AlertTriangle, Brain, CheckCircle2, ChevronDown, Clock, Gamepad2, LifeBuoy, Play, Tv } from "lucide-react";
-import { supportWhatsAppHref } from "@/lib/supportContact";
 
 /**
  * Profil → Abunəliklərim kartlarının ortaq hissələri (2026-11 redizayn). Hook YOXDUR — həm server
@@ -108,33 +108,20 @@ export function fmtBakuDate(input: string | Date | null): string {
   return `${p(d.getUTCDate())}.${p(d.getUTCMonth() + 1)}.${d.getUTCFullYear()}`;
 }
 
-// ── "Problem var?" — hazır mətnli WhatsApp (2026-11) ─────────────────────────────────────────────────────────
-// Operator müştəridən "hansı abunəlik, hansı hesab" soruşmasın: xidmət, hesab və bitmə tarixi mesajda gəlir.
-// Şifrə HEÇ VAXT mesaja yazılmır.
+// ── "Problem var?" → Profil → Kömək (2026-12) ───────────────────────────────────────────────────────────────
+// Əvvəl birbaşa hazır mətnli WhatsApp idi (2026-11). İndi əvvəlcə özün həll et: kartın abunəliyi seçilmiş halda
+// Kömək açılır (cihaz → ekranda nə görürsən → video + addımlar); həll olunmasa, mesaj orada hazırlanır
+// (`helpSupportMessage` — abunəlik, hesab, cihaz, problem; şifrə HEÇ VAXT yazılmır).
 
-export function problemMessage(p: { title: string; account?: string | null; endDate?: string | null }): string {
-  return [
-    "Salam! Abunəliyimdə problem var.",
-    `Abunəlik: ${p.title}`,
-    p.account ? `Hesab: ${p.account}` : null,
-    p.endDate ? `Bitmə tarixi: ${p.endDate}` : null,
-    "Problem: ",
-  ]
-    .filter(Boolean)
-    .join("\n");
-}
-
-export function ProblemLink({ message }: { message: string }) {
+export function ProblemLink({ href }: { href: string }) {
   return (
-    <a
-      href={supportWhatsAppHref(message)}
-      target="_blank"
-      rel="noopener noreferrer"
+    <Link
+      href={href}
       className="inline-flex items-center gap-2 rounded-xl border border-zinc-200 px-3 py-2 text-sm font-bold text-zinc-800 transition hover:border-emerald-500/60 dark:border-white/10 dark:text-zinc-100"
     >
       <LifeBuoy className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden />
       Problem var?
-    </a>
+    </Link>
   );
 }
 

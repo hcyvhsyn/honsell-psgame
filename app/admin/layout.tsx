@@ -150,6 +150,7 @@ const NAV_SECTIONS: NavSectionSpec[] = [
           { href: "/admin/news", label: "Xəbərlər", iconName: "Newspaper" },
           { href: "/admin/faq", label: "FAQ", iconName: "HelpCircle" },
           { href: "/admin/platform-guides", label: "Faydalı başlıqlar", iconName: "ClipboardList" },
+          { href: "/admin/help-articles", label: "Problem həlli (videolar)", iconName: "LifeBuoy" },
           { href: "/admin/activation-steps", label: "Aktivləşdirmə addımları", iconName: "ListChecks" },
         ],
       },

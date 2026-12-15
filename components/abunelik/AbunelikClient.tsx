@@ -8,8 +8,9 @@ import { PhoneField } from "@/components/auth/PhoneCountryField";
 import type { CountryCode } from "@/lib/countryCodes";
 import { composePhone, splitPhone } from "@/lib/phoneCountry";
 import { NetflixCodesBox } from "@/components/abunelik/NetflixCodesBox";
+import { NetflixCodeManualNotice } from "@/components/abunelik/NetflixCodeManualNotice";
 import { renewalCharge } from "@/lib/abunelik/charge";
-import { parseRenewRef } from "@/lib/abunelik/renewRef";
+import { parseCardRef, parseRenewRef } from "@/lib/abunelik/renewRef";
 import { CART_SERVICE_FEE_PCT } from "@/lib/cartServiceFee";
 import {
   DaysLeft,
@@ -18,13 +19,14 @@ import {
   SubBrandIcon,
   SubscriptionSummary,
   crmLoginGuide,
-  problemMessage,
   subBrandOf,
   type DaysTone,
   type SiteCardSlot,
   type SummaryEntry,
 } from "@/components/profile/subscriptionUi";
 import type { SubscriptionPayment } from "@/lib/abunelik/paymentHistory";
+import { CardIssueNotice, type SupportTicket } from "@/components/help/supportTickets";
+import { helpHref, helpServiceOf, netflixCodeRequestMessage } from "@/lib/help/shared";
 import {
   AUTO_RENEW_DAYS_BEFORE,
   AUTO_RENEW_ERROR_NOTE,
@@ -61,6 +63,10 @@ type Item = {
   blockedReason: string | null;
   /** Netflix kabineti / Family, bitməmiş: CRM bitiş sualının cavabı — varsa kartda "Bitişdə nə edək?" seçimi. */
   renewalPlan?: { answer: PlanAnswer | null; askedAt: string | null } | null;
+  /** SLOT/FAMILY: CRM-də slot "problemli" işarələnib — kartda "yeni kabinet veriləcək" bildirişi. */
+  problem?: { since: string | null } | null;
+  /** Netflix otağı: "manual" — hesabın poçtu sistemə qoşulmayıb, kod sayta gəlmir (köhnə CRM-də yoxdur → auto). */
+  netflixCodes?: "auto" | "manual" | null;
 };
 type PlanAnswer = "continue" | "remind" | "stop";
 type PasswordInfo = { lastChangedAt: string | null; changes: { at: string; reason: string }[] };
@@ -89,6 +95,8 @@ type ListData = {
   /** Admin → CRM yeniləmələri: kartla avtomatik uzatma açıqdır. */
   cardsEnabled?: boolean;
   cards?: SavedCardView[];
+  /** CRM müraciətləri (köhnə cavabda yoxdur) — kartda "hesabda problem var", Kömək-də siyahı. */
+  tickets?: SupportTicket[];
 };
 
 // Kart qabığı navbar-ın çərçivə + bənövşəyi kölgəsidir (globals.css `honsell-glow-card`, 2026-11 —
@@ -718,6 +726,8 @@ function SubscriptionCard({
   onPay,
   paying,
   focused = false,
+  focusMode = "renew",
+  tickets = [],
   autoRenew,
   walletCents,
   onAutoRenewChange,
@@ -726,15 +736,19 @@ function SubscriptionCard({
   openRenewal: Renewal | null;
   onPay: (item: Item, option: Option) => void;
   paying: boolean;
-  /** WhatsApp ödəniş linki (?uzat=<ref>) bu abunəlik üçündür — kart vurğulanır */
+  /** WhatsApp ödəniş linki (?uzat=<ref>) və ya Kömək-dən keçid (?bax=<ref>) bu abunəlik üçündür — kart vurğulanır */
   focused?: boolean;
+  /** "renew" — uzatma ipucu; "view" — giriş məlumatları açıq gəlir (Kömək → "Giriş məlumatlarına bax") */
+  focusMode?: "renew" | "view";
+  /** Bu karta aid CRM müraciətləri (hesab problemi və ya müştəri bileti) */
+  tickets?: SupportTicket[];
   autoRenew: AutoRenewState | undefined;
   walletCents: number;
   onAutoRenewChange: (ref: string, state: AutoRenewState) => void;
 }) {
   const options = useMemo(() => item.renewal?.options ?? [], [item.renewal?.options]);
   const [selected, setSelected] = useState<number | null>(options[0]?.months ?? null);
-  const [showCreds, setShowCreds] = useState(false);
+  const [showCreds, setShowCreds] = useState(focused && focusMode === "view");
   const [showPayments, setShowPayments] = useState(false);
   const payments = item.payments ?? [];
   const lastPayment = payments[0] ?? null;
@@ -751,22 +765,20 @@ function SubscriptionCard({
   const subtitleLabel = SUBTITLE_LABEL[item.kind];
   const brand = subBrandOf(item.title, item.category);
   const guide = crmLoginGuide(item.kind, brand, item.title, creds);
-  const problem = problemMessage({
-    title: item.title,
-    account: [creds?.email, creds?.profile ? `profil ${creds.profile}` : item.subtitle].filter(Boolean).join(" · ") || null,
-    endDate: item.endDate ? fmtDate(item.endDate) : null,
-  });
+  // "Problem var?" → Kömək bu abunəlik seçilmiş halda (cihaz → ekranda nə görürsən → video); WhatsApp mesajı orada.
+  const problemHref = helpHref({ ref: item.ref, service: helpServiceOf(item.title, item.category) });
 
   return (
     <article
       id={`abunelik-${item.ref}`}
       className={`${card} scroll-mt-28 ${focused ? "ring-2 ring-violet-500 dark:ring-violet-400" : ""}`}
     >
-      {focused && canRenew && (
+      {focused && focusMode === "renew" && canRenew && (
         <p className="mb-3 text-sm font-bold text-violet-700 dark:text-violet-300">
           Müddəti seç və kartla ödə — abunəliyin dərhal uzadılır.
         </p>
       )}
+      <CardIssueNotice kind={item.kind} problem={item.status === "EXPIRED" ? null : item.problem} tickets={tickets} />
       <div className="flex items-start gap-3">
         <SubBrandIcon brand={brand} />
         <div className="min-w-0 flex-1">
@@ -828,12 +840,22 @@ function SubscriptionCard({
                 <ChevronDown className={`h-4 w-4 transition ${showPayments ? "rotate-180" : ""}`} aria-hidden />
               </button>
             )}
-            <ProblemLink message={problem} />
+            <ProblemLink href={problemHref} />
           </div>
-          {/* Netflix otağı: master hesabın poçtuna gələn kodlar (CRM, son 15 dəq.) — müştəri bizə yazmadan görür */}
+          {/* Netflix otağı: master hesabın poçtuna gələn kodlar (CRM, son 15 dəq.) — müştəri bizə yazmadan görür.
+              Hesabın poçtu sistemə qoşulmayıbsa (CRM "manual") kod heç vaxt gəlmir — blok yerinə "adminə yaz". */}
           {item.kind === "SLOT" && brand === "netflix" && item.status !== "EXPIRED" && (
             <div className="mt-2">
-              <NetflixCodesBox itemRef={item.ref} />
+              {item.netflixCodes === "manual" ? (
+                <NetflixCodeManualNotice
+                  message={netflixCodeRequestMessage({
+                    title: item.title,
+                    account: [creds?.email, creds?.profile ? `profil ${creds.profile}` : item.subtitle].filter(Boolean).join(" · ") || null,
+                  })}
+                />
+              ) : (
+                <NetflixCodesBox itemRef={item.ref} />
+              )}
             </div>
           )}
           {showPayments && <PaymentHistory payments={payments} />}
@@ -979,6 +1001,7 @@ export default function AbunelikClient({
   const [payingRef, setPayingRef] = useState<string | null>(null);
   const [payBanner, setPayBanner] = useState<{ kind: "ok" | "err" | "done"; text: string; txId?: string } | null>(null);
   const [focusRef, setFocusRef] = useState<string | null>(null);
+  const [focusMode, setFocusMode] = useState<"renew" | "view">("renew");
   const [autoRenew, setAutoRenew] = useState<Record<string, AutoRenewState>>({});
   const [cards, setCards] = useState<SavedCardView[]>([]);
   const [cardReturn, setCardReturn] = useState<{ cardId: string | null; ref: string | null } | null>(null);
@@ -1009,8 +1032,13 @@ export default function AbunelikClient({
     // WhatsApp birbaşa giriş linkindən qayıdış (/abunelik/giris)
     if (sp.get("link") === "kohne") setError("Giriş linkinin vaxtı keçib. Nömrəni yazıb WhatsApp kodu ilə daxil ol.");
     if (sp.get("giris") === "coxlu") setAmbiguous(true);
-    // CRM ödəniş xatırlatmasındakı link (?uzat=<ref>) — həmin abunəliyin kartı vurğulanır
-    setFocusRef(parseRenewRef(sp.get("uzat")));
+    // CRM ödəniş xatırlatmasındakı link (?uzat=<ref>) — həmin abunəliyin kartı vurğulanır.
+    // Kömək → "Giriş məlumatlarına bax" (?bax=<ref>) — kart vurğulanır, giriş məlumatları açıq gəlir.
+    // Yalnız dəyər varsa yaz: aşağıda URL təmizlənir, effekt təkrar işləsə (dev StrictMode) boş URL fokusu silməsin.
+    const bax = parseCardRef(sp.get("bax"));
+    const focus = bax ?? parseRenewRef(sp.get("uzat"));
+    if (focus) setFocusRef(focus);
+    if (bax) setFocusMode("view");
     // Bank səhifəsindən qayıdış (kart əlavə et): ?kart=ok|xeta&c=<SavedCard.id>&uzat=<ref>
     const kart = sp.get("kart");
     if (kart === "ok") {
@@ -1019,7 +1047,7 @@ export default function AbunelikClient({
     } else if (kart === "xeta") {
       setPayBanner({ kind: "err", text: "Kart əlavə olunmadı. Bank təsdiqi alınmayıbsa yenidən cəhd et — pul tutulmayıb." });
     }
-    if (odenis || kart || sp.get("link") || sp.get("giris") || sp.get("uzat")) {
+    if (odenis || kart || sp.get("link") || sp.get("giris") || sp.get("uzat") || sp.get("bax")) {
       window.history.replaceState(null, "", window.location.pathname);
     }
   }, []);
@@ -1202,6 +1230,14 @@ export default function AbunelikClient({
     document.getElementById(`abunelik-${focusRef}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [focusRef, data?.items]);
 
+  const ticketsByRef = useMemo(() => {
+    const m = new Map<string, SupportTicket[]>();
+    for (const t of data?.tickets ?? []) {
+      for (const ref of t.refs) m.set(ref, [...(m.get(ref) ?? []), t]);
+    }
+    return m;
+  }, [data?.tickets]);
+
   const openByRef = useMemo(() => {
     const m = new Map<string, Renewal>();
     for (const r of data?.renewals ?? []) if (r.status === "PENDING" && !m.has(r.ref)) m.set(r.ref, r);
@@ -1337,6 +1373,8 @@ export default function AbunelikClient({
           onPay={startPayment}
           paying={payingRef === item.ref}
           focused={item.ref === focusRef}
+          focusMode={focusMode}
+          tickets={ticketsByRef.get(item.ref)}
           autoRenew={autoRenew[item.ref]}
           walletCents={walletCents}
           onAutoRenewChange={onAutoRenewChange}

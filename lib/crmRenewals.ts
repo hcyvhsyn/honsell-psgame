@@ -40,6 +40,13 @@ export type CrmSubscriptionItem = {
   blockedReason: string | null;
   /** Yalnız SLOT/FAMILY, bitməmiş: CRM bitiş sualının cavabı (köhnə CRM-də yoxdur) — varsa kartda seçim göstərilir. */
   renewalPlan?: { answer: RenewalPlanAnswer | null; askedAt: string | null } | null;
+  /** SLOT/FAMILY: slotda "Problem var" işarəsi (CRM `hasProblem`, köhnə CRM-də yoxdur) — kartda "yeni kabinet veriləcək". */
+  problem?: { since: string | null } | null;
+  /**
+   * Netflix otağı: kod sayta avtomatik gəlirmi (CRM lib/netflix-codes/delivery.ts). "manual" — master hesabın poçtu
+   * sistemə qoşulmayıb, kod bloku əvəzinə "adminə yaz" xəbərdarlığı. Yoxdursa (köhnə CRM) — "auto" kimi davran.
+   */
+  netflixCodes?: "auto" | "manual" | null;
 };
 export type RenewalPlanAnswer = "continue" | "remind" | "stop";
 export type CrmSubscriptionsResponse = {
@@ -124,6 +131,29 @@ export type CrmNetflixCode = {
 export function fetchCrmNetflixCodes(phoneE164: string) {
   return crmFetch<{ refs: string[]; codes: CrmNetflixCode[] }>(
     `/api/partner/netflix-codes?phone=${encodeURIComponent(phoneE164)}`,
+  );
+}
+
+/**
+ * Müştərinin müraciətləri (CRM `SupportTicket`, 2026-12): öz biletləri (aktiv + son 14 gündə həll olunan) və
+ * otağı olan hesablardakı AKTİV hesab problemləri (`scope: "ACCOUNT"`, `refs` — kartların açarları).
+ * Daxili qeyd / kart məlumatı / işçi adı gəlmir. Köhnə CRM-də endpoint yoxdur (404) — çağıran boş siyahı sayır.
+ */
+export type CrmSupportTicket = {
+  code: string;
+  scope: "CUSTOMER" | "ACCOUNT";
+  platform: string;
+  issue: string;
+  stage: "RECEIVED" | "IN_PROGRESS" | "WAITING" | "RESOLVED";
+  refs: string[];
+  etaAt: string | null;
+  createdAt: string;
+  resolvedAt: string | null;
+};
+
+export function fetchCrmSupportTickets(phoneE164: string) {
+  return crmFetch<{ tickets: CrmSupportTicket[] }>(
+    `/api/partner/support-tickets?phone=${encodeURIComponent(phoneE164)}`,
   );
 }
 

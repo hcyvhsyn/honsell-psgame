@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
+import { LifeBuoy, Plus } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { isAbunelikEnabled, isPhoneVerificationFresh } from "@/lib/abunelik/session";
 import { formatAzPhone, normalizeAzPhone } from "@/lib/abunelik/phoneFormat";
@@ -38,7 +40,28 @@ export default async function ProfileAbunelikPage() {
   // → bitmişlər → bütün xidmətlər (yeni abunəlik).
   return (
     <div className="space-y-5">
-      <ProfilePageHeader title="Abunəliklərim" />
+      {/* Başlıqda iki qısayol (2026-12): yeni abunəlik siyahının ən aşağısında idi və uzun siyahıda görünmürdü. */}
+      <ProfilePageHeader
+        title="Abunəliklərim"
+        action={
+          <div className="flex flex-wrap gap-2">
+            <Link
+              href="/profile/komek"
+              className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 px-3.5 py-2 text-sm font-bold text-zinc-800 transition hover:border-emerald-500/60 dark:border-white/10 dark:text-zinc-100"
+            >
+              <LifeBuoy className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden />
+              Kömək
+            </Link>
+            <a
+              href="#yeni-abunelik"
+              className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-violet-600 to-fuchsia-600 px-3.5 py-2 text-sm font-black text-white transition hover:from-violet-500 hover:to-fuchsia-500"
+            >
+              <Plus className="h-4 w-4" aria-hidden />
+              Yeni abunəlik
+            </a>
+          </div>
+        }
+      />
 
       {crmEnabled ? (
         <section id="whatsapp" className="scroll-mt-28">
