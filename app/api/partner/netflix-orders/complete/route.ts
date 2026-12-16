@@ -2,14 +2,15 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requirePartnerKey } from "@/lib/partnerAuth";
 import { transactionIdFromExternalRef } from "@/lib/crmSpotify";
-import { isNetflixOrderRow } from "@/lib/crmNetflix";
+import { isCrmStreamingOrderRow } from "@/lib/crmNetflix";
 import { approveStreamingOrder } from "@/lib/streamingOrderApproval";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * CRM → mağaza: Netflix sifarişi hazırdır (hesab ACTIVE oldu və ya otaq təyin olundu).
+ * CRM → mağaza: Netflix / paylaşımlı hesab (Prime Video, HBO Max…) sifarişi hazırdır (hesab ACTIVE oldu və ya
+ * otaq təyin olundu).
  * Body: { externalRef: "store:tx:<transactionId>" } — CRM-ə göndərdiyimiz açar.
  *
  * Sifariş SUCCESS olur, referal komissiyası yazılır. Müştəriyə mesaj GÖNDƏRİLMİR — onu CRM
@@ -29,7 +30,7 @@ export async function POST(req: Request) {
     where: { id: transactionId },
     include: { serviceProduct: { select: { type: true, metadata: true } } },
   });
-  if (!tx || tx.type !== "SERVICE_PURCHASE" || !isNetflixOrderRow(tx)) {
+  if (!tx || tx.type !== "SERVICE_PURCHASE" || !isCrmStreamingOrderRow(tx)) {
     return NextResponse.json({ error: "Sifariş tapılmadı" }, { status: 404 });
   }
   if (tx.status === "SUCCESS") {

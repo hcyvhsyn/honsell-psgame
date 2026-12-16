@@ -1720,8 +1720,9 @@ export async function POST(req: Request) {
             });
             serviceOrderIds.push(serviceOrder.id);
           } else if (line.kind === "STREAMING") {
-            // STREAMING — bütün sifarişlər admin təsdiqini gözləyir.
-            // Stok məntiqi yoxdur; admin sifarişə əl ilə hesab məlumatları verir.
+            // STREAMING — sifariş PENDING yaranır. Netflix və paylaşımlı hesab (Prime Video, HBO Max…)
+            // ödənişdən sonra CRM-ə gedir (pushNetflixOrdersToCrm) — CRM girişi göndərib SUCCESS edir;
+            // şəxsi hesab planları admin təsdiqini gözləyir.
             const serviceOrder = await tx.transaction.create({
               data: {
                 userId: user.id,

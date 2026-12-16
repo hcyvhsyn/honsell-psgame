@@ -33,6 +33,7 @@ import {
 import CopyableField from "@/components/CopyableField";
 import { useDialog } from "@/lib/dialogs";
 import { isNetflixProduct, isSpotifyMusicBrand } from "@/lib/storeScope";
+import { isCrmSlotStreamingProduct } from "@/lib/streamingAccess";
 
 type AnyOrder = {
   id: string;
@@ -1128,7 +1129,8 @@ export default function OrdersAdminClient() {
                             ? meta.gmail
                               ? `E-poçt: ${meta.gmail}`
                               : "E-poçt (məlumat yoxdur)"
-                            : isNetflixProduct(o.serviceProduct?.type, o.serviceProduct?.metadata)
+                            : isNetflixProduct(o.serviceProduct?.type, o.serviceProduct?.metadata) ||
+                                isCrmSlotStreamingProduct(o.serviceProduct?.type, o.serviceProduct?.metadata)
                               ? "Bizim hesabda otaq"
                               : "Manual təsdiq"}
                         </div>
@@ -1138,7 +1140,9 @@ export default function OrdersAdminClient() {
                           !isNetflixProduct(o.serviceProduct?.type, o.serviceProduct?.metadata) && (
                             <div className="font-mono">Şifrə: {meta.customerPassword}</div>
                           )}
-                        {isNetflixProduct(o.serviceProduct?.type, o.serviceProduct?.metadata) && (
+                        {/* Netflix + paylaşımlı hesab (Prime Video, HBO Max…) — CRM boş slotu təyin edib girişi göndərir. */}
+                        {(isNetflixProduct(o.serviceProduct?.type, o.serviceProduct?.metadata) ||
+                          isCrmSlotStreamingProduct(o.serviceProduct?.type, o.serviceProduct?.metadata)) && (
                           <CrmOrderSync key={o.metadata ?? ""} orderId={o.id} metadata={o.metadata} netflix />
                         )}
                       </div>
@@ -2344,7 +2348,8 @@ function CompletedOrdersView({
 }
 
 /**
- * Spotify / Netflix sifarişi → CRM vəziyyəti (lib/crmSpotify.ts, lib/crmNetflix.ts). Ödənişdən sonra
+ * Spotify / Netflix / paylaşımlı hesab (Prime Video, HBO Max…) sifarişi → CRM vəziyyəti (lib/crmSpotify.ts,
+ * lib/crmNetflix.ts; `netflix` = lib/crmNetflix.ts yolu). Ödənişdən sonra
  * avtomatik göndərilir; uğursuz olubsa admin buradan təkrar göndərir. CRM-də hazır olanda sifariş özü SUCCESS olur.
  */
 function CrmOrderSync({

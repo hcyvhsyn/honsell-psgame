@@ -212,8 +212,15 @@ Tək mənbə: [lib/streamingAccess.ts](lib/streamingAccess.ts) (client-safe). Ad
 - **Netflix kilidlidir** (`isLockedStreamingGroup`): vitrini koddadır (`lib/streamingGroups.ts`), planları CRM
   xəritəsinə bağlıdır (`lib/crmNetflix.ts`) — admin plan əlavə/silə bilməz, yalnız qiymət/cihaz/stok.
   DB sütunları boş olsa da `resolvePlatformGroup` Netflix kodlarını tanıyır.
-- ⚠️ **Netflix olmayan sifarişlər CRM-ə getmir** — `/admin/orders`-da əl ilə təsdiqlənir; şəxsi hesab
-  sifarişində müştərinin e-poçtu və şifrəsi orada görünür.
+- **Paylaşımlı hesab sifarişi (Prime Video, HBO Max…) CRM-ə gedir** (2026-12, `isCrmSlotStreamingProduct` —
+  `accessMode: "SHARED"`, Netflix deyil): ödənişdən sonra `pushNetflixOrdersToCrm` onu `mode: "SLOT"` + `planKey`
+  (`metadata.service`) ilə göndərir, CRM provayderi /pricing → "Sayt qiymətləri"-ndəki `slot:<platforma>` bağından
+  tapır (stokla eyni), boş slotu təyin edib girişi WhatsApp-la göndərir və `/api/partner/netflix-orders/complete` ilə
+  sifarişi SUCCESS edir. Boş yer yoxdursa sifariş CRM gözləmə siyahısında qalır (admin + müştəri WhatsApp alır).
+  Plan CRM-də bağlanmayıbsa CRM rədd edir → `crmSyncError`, sifariş `/admin/orders`-da əl ilə təsdiqlənir.
+  Əvvəl (2026-12-ə qədər) bu sifarişlər heç CRM-ə getmirdi və hesab avtomatik göndərilmirdi.
+- ⚠️ **Şəxsi hesab sifarişləri (Netflix-dən başqa) CRM-ə getmir** — `/admin/orders`-da əl ilə təsdiqlənir;
+  müştərinin e-poçtu və şifrəsi orada görünür.
 - Test: `npm run test:netflix` (əhatə, rejim, kod/slug, bulletlər).
 
 # Abunəlik qiymətləri CRM-dən (2026-11)
@@ -267,7 +274,7 @@ Tək mənbə: [lib/streamingStockShared.ts](lib/streamingStockShared.ts) (saf, `
   `useStreamingAvailability()` → `GET /api/streaming/stock` (60 san. proses keşi) oxuyur; `StreamingPlanPicker` "Stokda
   yoxdur" göstərir. Yüklənənə qədər satışdadır sayılır.
 - **Checkout** (`/api/cart/checkout`) CRM-i təzə oxuyur və çatmırsa 409 `OUT_OF_STOCK`. CRM əlçatmazdırsa BLOKLAMIR
-  (3 san. timeout) — HBO/Prime sifarişi onsuz da admin təsdiqindən keçir.
+  (3 san. timeout) — sifariş CRM gözləmə siyahısına düşür, boş yer açılanda təyin olunur.
 - `/admin/streaming` paylaşımlı planda "Stok — CRM boş slotları: N yer". Köhnə əl stoku (`StreamingStock`, `StockPanel`)
   işlənmir — data qalıb, yalnız köhnə (plansız) xidmət bölməsində görünür.
 

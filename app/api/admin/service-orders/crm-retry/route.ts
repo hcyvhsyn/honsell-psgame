@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { isSpotifyOrderRow, pushSpotifyOrderToCrm } from "@/lib/crmSpotify";
-import { isNetflixOrderRow, pushNetflixOrderToCrm } from "@/lib/crmNetflix";
+import { isCrmStreamingOrderRow, pushNetflixOrderToCrm } from "@/lib/crmNetflix";
 import { pushCrmRenewalToCrm } from "@/lib/crmRenewals";
 
 export const runtime = "nodejs";
@@ -37,7 +37,8 @@ export async function POST() {
   let ok = 0;
   let total = 0;
   for (const row of rows) {
-    const netflix = isNetflixOrderRow(row);
+    // Netflix + paylaşımlı hesab (Prime Video, HBO Max…) — eyni CRM endpoint-i
+    const netflix = isCrmStreamingOrderRow(row);
     if (!netflix && !isSpotifyOrderRow(row)) continue;
     total++;
     try {

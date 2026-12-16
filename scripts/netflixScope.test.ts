@@ -25,6 +25,7 @@ import {
   tierKeyFromSlug,
 } from "@/lib/streamingAccess";
 import { streamingDeliveryMode, streamingUsesCustomerEmail } from "@/lib/streamingCart";
+import { isCrmSlotStreamingProduct } from "@/lib/streamingAccess";
 import { serviceInputRequirement } from "@/lib/serviceBundleShared";
 import { newPasswordValid } from "@/lib/accountPassword";
 
@@ -142,5 +143,17 @@ assert.equal(isSellableServiceProduct({ type: "STREAMING", metadata: { musicBran
 // SQL qarşılığı hər iki kodu ayrıca yoxlayır (JSON bərabərliyi registr həssasdır).
 const scopeOr = JSON.stringify(sellableServiceWhere());
 assert.ok(scopeOr.includes('"equals":"SPOTIFY"') && scopeOr.includes('"equals":"SPOTIFY_PREMIUM"'));
+
+// ── Paylaşımlı hesab (Prime Video, HBO Max…) sifarişi CRM-ə gedir (mode "SLOT"), Netflix / şəxsi hesab yox ──
+const primeShared = { service: "PRIME_VIDEO_PAYLASIMLI_STANDART", accessMode: "SHARED", deliveryMode: "CODE", seats: 1 };
+assert.equal(isCrmSlotStreamingProduct("STREAMING", primeShared), true);
+assert.equal(isCrmSlotStreamingProduct("STREAMING", { ...primeShared, deliveryMode: undefined }), true);
+assert.equal(isCrmSlotStreamingProduct("STREAMING", { ...primeShared, accessMode: "PERSONAL", deliveryMode: "GMAIL" }), false);
+assert.equal(isCrmSlotStreamingProduct("STREAMING", { ...primeShared, deliveryMode: "GMAIL" }), false);
+assert.equal(isCrmSlotStreamingProduct("STREAMING", { ...primeShared, accessMode: undefined }), false, "rejimsiz köhnə paket");
+assert.equal(isCrmSlotStreamingProduct("STREAMING", { ...primeShared, service: "" }), false);
+assert.equal(isCrmSlotStreamingProduct("PLATFORM", primeShared), false);
+// Netflix otağı da SHARED-dir, amma öz yolu ilə (CABINET) gedir.
+assert.equal(isCrmSlotStreamingProduct("STREAMING", { service: "NETFLIX_YANIMDA", accessMode: "SHARED" }), false);
 
 console.log("netflixScope: bütün testlər keçdi");

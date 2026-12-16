@@ -16,7 +16,7 @@
  *
  * Client-safe SAF modul — prisma import ETMƏ.
  */
-import { NETFLIX_ACCOUNT_SERVICE_CODE, NETFLIX_CABINET_SERVICE_CODES } from "@/lib/storeScope";
+import { NETFLIX_ACCOUNT_SERVICE_CODE, NETFLIX_CABINET_SERVICE_CODES, isNetflixProduct } from "@/lib/storeScope";
 
 export type StreamingAccessMode = "PERSONAL" | "SHARED";
 export const STREAMING_ACCESS_MODES: readonly StreamingAccessMode[] = ["PERSONAL", "SHARED"];
@@ -93,6 +93,23 @@ export function productAccessMode(metadata: unknown): StreamingAccessMode | null
   if (!metadata || typeof metadata !== "object") return null;
   const v = (metadata as Record<string, unknown>).accessMode;
   return isStreamingAccessMode(v) ? v : null;
+}
+
+/**
+ * Netflix olmayan PAYLAŞIMLI hesab paketi (Prime Video, HBO Max…): sifariş ödənişdən sonra CRM-ə gedir
+ * (`lib/crmNetflix.ts`, mode "SLOT"), CRM boş slotu təyin edib girişi WhatsApp-la göndərir və sifarişi burada
+ * tamamlayır. Plan CRM-də slot provayderinə bağlanmayıbsa CRM rədd edir — sifariş admin təsdiqində qalır.
+ * Şəxsi hesab (müştərinin öz hesabı, `GMAIL`) və rejimsiz köhnə paketlər bura düşmür.
+ */
+export function isCrmSlotStreamingProduct(type: string | null | undefined, metadata: unknown): boolean {
+  if (type !== "STREAMING" || !metadata || typeof metadata !== "object") return false;
+  if (isNetflixProduct(type, metadata)) return false;
+  const m = metadata as Record<string, unknown>;
+  return (
+    productAccessMode(m) === "SHARED" &&
+    String(m.deliveryMode ?? "CODE") !== "GMAIL" &&
+    String(m.service ?? "").trim() !== ""
+  );
 }
 
 // ─── Plan bulletləri ────────────────────────────────────────────────────────

@@ -2,6 +2,7 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { NETFLIX_ACCOUNT_SERVICE_CODE, isNetflixProduct } from "@/lib/storeScope";
 import { crmSpotifyExternalRef, type CrmPushResult } from "@/lib/crmSpotify";
+import { isCrmSlotStreamingProduct } from "@/lib/streamingAccess";
 
 /**
  * Netflix sifarişləri → CRM (crm.honsell.site).
@@ -12,6 +13,10 @@ import { crmSpotifyExternalRef, type CrmPushResult } from "@/lib/crmSpotify";
  *     CRM-də status ACTIVE olanda mağazada sifariş SUCCESS olur.
  *   - CABINET (bizim hesabda otaq: Yanımda/Evimdə/Evimdə VIP) → CRM gözləmə siyahısı; boş slot
  *     təyin olunanda müştəriyə giriş WhatsApp-la gedir və sifariş SUCCESS olur.
+ *   - SLOT (2026-12, Netflix olmayan PAYLAŞIMLI plan — Prime Video, HBO Max…, `isCrmSlotStreamingProduct`) →
+ *     CABINET ilə eyni gözləmə siyahısı. CRM provayderi plan açarından (`metadata.service`) özü tapır — /pricing
+ *     → "Sayt qiymətləri"-ndəki `slot:<platforma>` bağı, stok da onu sayır. Bağlanmayıbsa CRM rədd edir →
+ *     `crmSyncError`, sifariş əvvəlki kimi `/admin/orders`-da əl ilə təsdiqlənir.
  * Hər iki halda CRM `POST /api/partner/netflix-orders/complete`-i çağırır.
  *
  * İdempotentlik Spotify ilə eynidir: `externalRef = "store:tx:<transactionId>"`.
@@ -49,6 +54,16 @@ export function isNetflixOrderRow(row: {
   return isNetflixProduct(row.serviceProduct?.type, row.serviceProduct?.metadata);
 }
 
+/** CRM-ə bu fayl ilə gedən streaming sifarişi: Netflix və ya Netflix olmayan paylaşımlı hesab (Prime Video, HBO Max…). */
+export function isCrmStreamingOrderRow(row: {
+  serviceProduct?: { type: string; metadata: unknown } | null;
+}): boolean {
+  return (
+    isNetflixOrderRow(row) ||
+    isCrmSlotStreamingProduct(row.serviceProduct?.type, row.serviceProduct?.metadata)
+  );
+}
+
 function splitName(full: string | null | undefined): { firstName: string; lastName: string } {
   const parts = String(full || "").trim().split(/\s+/).filter(Boolean);
   return { firstName: parts[0] ?? "", lastName: parts.slice(1).join(" ") };
@@ -64,7 +79,7 @@ async function mergeMeta(transactionId: string, patch: Record<string, unknown>) 
   await prisma.transaction.update({ where: { id: transactionId }, data: { metadata: JSON.stringify(meta) } });
 }
 
-/** Bir Netflix sifariş sətrini CRM-ə göndərir (idempotent). */
+/** Bir Netflix / paylaşımlı hesab (Prime Video, HBO Max…) sifariş sətrini CRM-ə göndərir (idempotent). */
 export async function pushNetflixOrderToCrm(transactionId: string): Promise<CrmPushResult> {
   const fail = async (error: string): Promise<CrmPushResult> => {
     await mergeMeta(transactionId, { crmSyncError: error, crmSyncAttemptAt: new Date().toISOString() }).catch(() => {});
@@ -89,7 +104,7 @@ export async function pushNetflixOrderToCrm(transactionId: string): Promise<CrmP
     },
   });
   if (!tx || tx.type !== "SERVICE_PURCHASE") return { transactionId, ok: false, error: "Sifariş tapılmadı" };
-  if (!isNetflixOrderRow(tx)) return { transactionId, ok: false, error: "Netflix sifarişi deyil" };
+  if (!isCrmStreamingOrderRow(tx)) return { transactionId, ok: false, error: "CRM-ə gedən streaming sifarişi deyil" };
 
   const meta = parseMeta(tx.metadata);
   const productMeta = (tx.serviceProduct?.metadata as Record<string, unknown> | null) ?? {};
@@ -112,7 +127,10 @@ export async function pushNetflixOrderToCrm(transactionId: string): Promise<CrmP
   };
 
   let body: Record<string, unknown>;
-  if (code === NETFLIX_ACCOUNT_SERVICE_CODE) {
+  if (!isNetflixOrderRow(tx)) {
+    // Paylaşımlı hesab (Prime Video, HBO Max…): CRM provayderi plan açarından tapır.
+    body = { ...common, mode: "SLOT", planKey: String(productMeta.service ?? "").trim(), seats: Number(productMeta.seats) || 1 };
+  } else if (code === NETFLIX_ACCOUNT_SERVICE_CODE) {
     const email = String(meta.gmail ?? "").trim();
     const password = String(meta.customerPassword ?? "");
     const plan = ACCOUNT_PLAN_BY_VARIANT[String(productMeta.variantSlug ?? "").trim()];
@@ -158,7 +176,8 @@ export async function pushNetflixOrderToCrm(transactionId: string): Promise<CrmP
 }
 
 /**
- * Ödənişdən sonra: verilmiş sifariş sətirlərindən Netflix olanları CRM-ə göndərir.
+ * Ödənişdən sonra: verilmiş sifariş sətirlərindən Netflix və paylaşımlı hesab (Prime Video, HBO Max…) olanları
+ * CRM-ə göndərir.
  * Heç vaxt throw etmir — ödəniş axınını sındırmamalıdır.
  */
 export async function pushNetflixOrdersToCrm(transactionIds: string[]): Promise<CrmPushResult[]> {
@@ -170,7 +189,7 @@ export async function pushNetflixOrdersToCrm(transactionIds: string[]): Promise<
       select: { id: true, serviceProduct: { select: { type: true, metadata: true } } },
     });
     const results: CrmPushResult[] = [];
-    for (const row of rows.filter(isNetflixOrderRow)) {
+    for (const row of rows.filter(isCrmStreamingOrderRow)) {
       try {
         results.push(await pushNetflixOrderToCrm(row.id));
       } catch (e) {

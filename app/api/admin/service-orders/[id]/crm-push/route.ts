@@ -2,12 +2,12 @@ import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { pushSpotifyOrderToCrm } from "@/lib/crmSpotify";
-import { isNetflixOrderRow, pushNetflixOrderToCrm } from "@/lib/crmNetflix";
+import { isCrmStreamingOrderRow, pushNetflixOrderToCrm } from "@/lib/crmNetflix";
 
 export const runtime = "nodejs";
 
 /**
- * Admin: Spotify və ya Netflix sifarişini CRM-ə (yenidən) göndər — avtomatik göndəriş uğursuz olubsa.
+ * Admin: Spotify, Netflix və ya paylaşımlı hesab (Prime Video, HBO Max…) sifarişini CRM-ə (yenidən) göndər — avtomatik göndəriş uğursuz olubsa.
  * İdempotentdir: CRM eyni sifarişi ikinci dəfə yaratmır.
  */
 export async function POST(_req: Request, { params }: { params: { id: string } }) {
@@ -18,7 +18,7 @@ export async function POST(_req: Request, { params }: { params: { id: string } }
     where: { id: params.id },
     select: { serviceProduct: { select: { type: true, metadata: true } } },
   });
-  const r = row && isNetflixOrderRow(row)
+  const r = row && isCrmStreamingOrderRow(row)
     ? await pushNetflixOrderToCrm(params.id)
     : await pushSpotifyOrderToCrm(params.id);
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: 400 });
