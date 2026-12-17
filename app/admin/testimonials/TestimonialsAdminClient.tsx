@@ -15,6 +15,8 @@ export type AdminTestimonial = {
   sortOrder: number;
   /** transactionId mövcuddursa — alış sonrası dəvətdən gəlib. */
   fromPurchase: boolean;
+  /** Profil → Abunəliklərim-dən — müştəri öz abunəliyinə yazıb (sahiblik yoxlanıb). */
+  fromSubscription: boolean;
   /** "Honsell cavabı" — rəyin altında göstərilir */
   adminReply: string | null;
   adminReplyImageUrl: string | null;
@@ -142,7 +144,11 @@ export default function TestimonialsAdminClient({ initial }: { initial: AdminTes
                     <span className="rounded-full bg-admin-chip px-2 py-0.5 text-[11px] font-medium text-zinc-600">
                       {t.productTitle ?? PLATFORM_LABELS[t.platform] ?? t.platform}
                     </span>
-                    {t.fromPurchase ? (
+                    {t.fromSubscription ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-medium text-violet-700 ring-1 ring-violet-200">
+                        <BadgeCheck className="h-3 w-3" /> Abunəliklərim
+                      </span>
+                    ) : t.fromPurchase ? (
                       <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 ring-1 ring-emerald-200">
                         <BadgeCheck className="h-3 w-3" /> Alışdan
                       </span>

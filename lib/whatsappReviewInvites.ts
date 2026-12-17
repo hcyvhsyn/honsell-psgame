@@ -407,6 +407,13 @@ export async function offerReviewLink(
       skipped: blocker.status === "SUBMITTED" ? "ALREADY_REVIEWED" : "RECENTLY_INVITED",
     };
   }
+  // Nömrənin sahibi Profil → Abunəliklərim-dən rəy yazıbsa da link getmir (SUBMITTED dəvəti ilə eyni qayda;
+  // lib/subscriptionReview.ts).
+  const profileReview = await prisma.testimonial.findFirst({
+    where: { subscriptionRef: { not: null }, user: { verifiedPhone: phone } },
+    select: { id: true },
+  });
+  if (profileReview) return { ok: true, url: null, skipped: "ALREADY_REVIEWED" };
 
   const result = await createWhatsappReviewInvite({ ...input, phone, sendWhatsapp: false });
   if (!result.ok) return result;

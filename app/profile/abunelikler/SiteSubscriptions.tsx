@@ -20,6 +20,7 @@ import {
 import AutoRenewToggle from "./AutoRenewToggle";
 import { serviceProductTitle } from "@/lib/serviceProductTitle";
 import { helpHref, helpServiceOfBrand } from "@/lib/help/shared";
+import { SubscriptionReviewButton } from "@/components/abunelik/SubscriptionReview";
 
 /**
  * Saytdan alınan abunəliklər (PS Plus / EA Play — cüzdandan avtomatik uzanma; saytdan alınmış streaming;
@@ -236,6 +237,8 @@ export function SiteActiveCardView({ card: c, walletCents }: { card: SiteActiveC
         <div className="flex flex-wrap gap-2">
           {/* Kömək bu kartı `site:<id>` ilə tanıyır (app/profile/komek — sayt abunəliklərini özü yükləyir). */}
           <ProblemLink href={helpHref({ ref: `site:${c.id}`, service: helpServiceOfBrand(c.brand) })} />
+          {/* Rəy eyni `site:<id>` ref-i ilə (lib/subscriptionReview.ts — sahiblik serverdə yoxlanır). */}
+          <SubscriptionReviewButton subscriptionRef={`site:${c.id}`} title={c.title} />
         </div>
         <LoginGuide steps={siteGuide(c)} />
       </div>

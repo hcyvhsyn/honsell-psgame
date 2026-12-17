@@ -184,6 +184,8 @@ model User {
   crmRenewalOrders CrmRenewalOrder[]
   crmAutoRenews    CrmAutoRenew[]
   savedCards       SavedCard[]
+  // Profil → Abunəliklərim-dən yazdığı rəylər (Testimonial.userId)
+  subscriptionReviews Testimonial[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1509,7 +1511,16 @@ model Testimonial {
   adminReply         String?
   adminReplyImageUrl String?
   adminReplyAt       DateTime?
+  // Profil → Abunəliklərim-dən yazılan rəy (2026-12): müəllif + kartın abunəliyi — CRM ref-i (`slot:<id>`,
+  // `fam:<id>`, `si:<id>`…) və ya sayt kartı (`site:<id>`). Bir abunəliyə bir rəy; təsdiqə qədər redaktə olunur.
+  // Digər mənbələrdə (alış dəvəti, /rey, ümumi modal) hər ikisi boşdur.
+  userId          String?
+  user            User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  subscriptionRef String?
+  updatedAt       DateTime? @updatedAt
   createdAt     DateTime @default(now())
+
+  @@unique([userId, subscriptionRef])
 }
 
 // Post-purchase review invite. Created when an order is marked SUCCESS;

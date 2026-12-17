@@ -9,6 +9,8 @@ import type { CountryCode } from "@/lib/countryCodes";
 import { composePhone, splitPhone } from "@/lib/phoneCountry";
 import { NetflixCodesBox } from "@/components/abunelik/NetflixCodesBox";
 import { NetflixCodeManualNotice } from "@/components/abunelik/NetflixCodeManualNotice";
+import { SubscriptionReviewButton } from "@/components/abunelik/SubscriptionReview";
+import { canReviewSubscription } from "@/lib/subscriptionReviewShared";
 import { renewalCharge } from "@/lib/abunelik/charge";
 import { parseCardRef, parseRenewRef } from "@/lib/abunelik/renewRef";
 import { CART_SERVICE_FEE_PCT } from "@/lib/cartServiceFee";
@@ -841,6 +843,8 @@ function SubscriptionCard({
               </button>
             )}
             <ProblemLink href={problemHref} />
+            {/* Rəy — hazırlanan (PENDING) abunəliyə yox; bitmişə yazmaq olar. */}
+            {canReviewSubscription(item.status) && <SubscriptionReviewButton subscriptionRef={item.ref} title={item.title} />}
           </div>
           {/* Netflix otağı: master hesabın poçtuna gələn kodlar (CRM, son 15 dəq.) — müştəri bizə yazmadan görür.
               Hesabın poçtu sistemə qoşulmayıbsa (CRM "manual") kod heç vaxt gəlmir — blok yerinə "adminə yaz". */}

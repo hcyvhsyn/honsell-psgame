@@ -122,6 +122,16 @@ ağır şəkillər** idi. Ölçmə: `/oyunlar` mobil — blur elementi 142 → 2
 - **Abunəliklərim başlığında** "Kömək" və "Yeni abunəlik" (`#yeni-abunelik` — `ServiceCatalog`) qısayolları var (2026-12).
   Kartın üstündə **`CardIssueNotice`**: CRM slotu "problemli" işarələyibsə (`problem`) və ya karta aid açıq müraciət
   (`tickets[].refs`) varsa — "hesabda problem var, yeni kabinet veriləcək / üzərində işləyirik, № PRB-…".
+- **Kartda "Rəy yaz"** (2026-12, [SubscriptionReview](components/abunelik/SubscriptionReview.tsx), qaydalar
+  [lib/subscriptionReviewShared.ts](lib/subscriptionReviewShared.ts) + server [lib/subscriptionReview.ts](lib/subscriptionReview.ts),
+  `POST/GET /api/abunelik/reviews`, test `npm run test:subreview`): müştəri aldığı xidmətə (CRM və sayt kartı; hazırlanan
+  `PENDING` abunəliyə yox, bitmişə olar) ulduz + ən azı 20 simvol yazır → `Testimonial` (`userId` + `subscriptionRef` unikal —
+  bir abunəliyə bir rəy, `isActive: false`) → `/admin/testimonials` ("Abunəliklərim" nişanı, təsdiq + "Honsell cavabı") →
+  ana səhifə / `/reyler` ("təsdiqlənmiş alış"). Sahiblik serverdə: CRM ref-i yalnız `verifiedPhone`-un CRM siyahısında,
+  `site:<id>` — öz Subscription / streaming-platforma alışı; başlıq/kateqoriya oradan, client-dən YOX. Təsdiqə qədər redaktə
+  olunur, dərc olunandan sonra yox; eyni anda 5-dən çox gözləyən rəy olmur. Ad: hesab adı → CRM adı → "Honsell müştərisi"
+  (e-poçt prefiksi YOX — telefon hesabında nömrədir). Cashback yoxdur (alışa bağlı cashback-li rəy Sifarişlər-dədir).
+  Rəylər səhifədə bir dəfə yüklənir (`SubscriptionReviewsProvider`) — sayt və CRM kartları eyni konteksti oxuyur.
 - **Profildə şəxsi məlumat**: referal sahibinə dəvət olunanın tam e-poçtu və xərci GÖSTƏRİLMİR (ad / `ab***@domen`
   + alış sayı). "Profil natamamdır" yalnız ad + telefona görədir — doğum tarixi/cinsiyyət heç yerdə işlənmir.
 - Müştəri UI-da pul: `fmtManat` ("₼"); `fmtAzn` ("AZN") admin və e-poçt üçündür ([lib/format.ts](lib/format.ts)).
@@ -1200,7 +1210,8 @@ mesaj göndərilmir. İki ayrı mexanizm var. Onlar qəsdən birləşdirilməyib
   `/review/` dəvəti var. WhatsApp eyni linki daşıyır, yoxsa müştəri eyni sifarişə iki
   dəfə rəy yaza bilərdi.
 - **CRM limiti mağazadadır:** telefon üzrə `SUBMITTED` dəvət varsa link heç vaxt
-  verilmir, yoxdursa son dəvətdən 30 gün keçməlidir (`REVIEW_LINK_COOLDOWN_DAYS`).
+  verilmir, yoxdursa son dəvətdən 30 gün keçməlidir (`REVIEW_LINK_COOLDOWN_DAYS`). Nömrənin sahibi (`verifiedPhone`)
+  Profil → Abunəliklərim-dən rəy yazıbsa da (`Testimonial.subscriptionRef`) link getmir.
   CRM-in bank modalından (`/api/partner/review-invites`) göndərilən dəvət də sayılır, çünki eyni cədvəldir.
   Mağaza adminindəki `/admin/whatsapp-reviews` (əl ilə dəvət + "Abunəliyi bitənlər") 2026-12-də silinib;
   rəyə **"Honsell cavabı"** indi `/admin/testimonials`-dadır — HƏR rəy üçün (`POST /api/admin/testimonials/[id]/reply`,

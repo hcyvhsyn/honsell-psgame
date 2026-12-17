@@ -508,9 +508,11 @@ html {
 }
 
 /* Üzən AI düyməsi (AskAiFloat → `.honsell-ai-float`) digər alt elementləri örtməsin:
-   - "Səbətə əlavə olundu" toast-ı açıq olanda gizlənir (eyni küncdədir, "Səbətə bax"-ı örtürdü);
+   - "Səbətə əlavə olundu" toast-ı və Abunəliklərim-in "Rəy yaz" pəncərəsi açıq olanda gizlənir (eyni küncdədir,
+     "Səbətə bax"-ı / simvol sayğacını örtürdü);
    - oyun səhifəsinin yapışan alış zolağı (StickyBuyBar, < lg) görünəndə onun üstünə qalxır. */
-body:has(.honsell-cart-toast) .honsell-ai-float {
+body:has(.honsell-cart-toast) .honsell-ai-float,
+body:has(.honsell-review-dialog) .honsell-ai-float {
   opacity: 0;
   pointer-events: none;
 }

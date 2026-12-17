@@ -102,6 +102,9 @@ export async function getPublicTestimonials({
       transactionId: true,
       adminReply: true,
       adminReplyImageUrl: true,
+      // Profil → Abunəliklərim-dən yazılan rəy: müəllif birbaşa, abunəlik sahibliyi yazılanda serverdə yoxlanıb.
+      userId: true,
+      subscriptionRef: true,
     },
   });
 
@@ -152,9 +155,9 @@ export async function getPublicTestimonials({
   const authorIdByTestimonial = new Map(
     testimonials.map((testimonial) => [
       testimonial.id,
-      (testimonial.transactionId
-        ? userIdByTransaction.get(testimonial.transactionId)
-        : undefined) ?? userIdByTestimonial.get(testimonial.id),
+      testimonial.userId ??
+        (testimonial.transactionId ? userIdByTransaction.get(testimonial.transactionId) : undefined) ??
+        userIdByTestimonial.get(testimonial.id),
     ]),
   );
   const tierBadges = await getTierBadgesForUsers(
@@ -188,7 +191,7 @@ export async function getPublicTestimonials({
         purchasedAt,
         // Alış mənbəyi: bağlı tranzaksiya (email dəvəti / anasayfa modalı) və
         // ya WhatsApp dəvəti (admin real sifariş üçün yaradır).
-        isVerifiedPurchase: Boolean(txn ?? invite),
+        isVerifiedPurchase: Boolean(txn ?? invite) || Boolean(testimonial.subscriptionRef),
         // Köhnə rəylərdə CRM region kodu qala bilər ("Netflix Evimdə (TR)").
         productTitle: testimonial.productTitle ? stripRegionCodes(testimonial.productTitle) : null,
         adminReply: testimonial.adminReply,
