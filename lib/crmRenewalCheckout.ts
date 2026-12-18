@@ -18,7 +18,8 @@ export const CRM_RENEWAL_FLOW = "crm-renewal";
 
 export type CrmRenewalPaymentMetadata = {
   /**
-   * wallet — balansdan avtomatik uzatma (lib/abunelik/autoRenew.ts): Transaction type CRM_RENEWAL, Epoint-ə getmir.
+   * wallet — balansdan: profildə "Balansdan ödə" və avtomatik uzatma, ikisi də `chargeWalletForCrmRenewal`
+   *   (lib/abunelik/walletRenewal.ts): Transaction type CRM_RENEWAL, Epoint-ə getmir.
    * epoint-card — yadda saxlanmış kartdan avtomatik uzatma (lib/abunelik/cardCharge.ts): kart ödənişi kimi
    * CHECKOUT_PAYMENT, eyni finalize, CRM-ə paymentSource EPOINT.
    */

@@ -57,6 +57,13 @@ function writeCachedSession(user: SessionUser | null) {
   }
 }
 
+const SESSION_REFRESH_EVENT = "honsell:session-refresh";
+
+/** Səhifə yenilənmədən header-i (balans, ad) serverdən təzələ — məs. balansdan ödənişdən sonra. */
+export function refreshSession() {
+  window.dispatchEvent(new Event(SESSION_REFRESH_EVENT));
+}
+
 /** Çıxışda çağır — yoxsa növbəti səhifədə köhnə ad bir an görünər. */
 export function clearCachedSession() {
   writeCachedSession(null);
@@ -77,18 +84,22 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/session", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : { user: null }))
-      .then((data: { user?: SessionUser | null }) => {
-        if (cancelled) return;
-        writeCachedSession(data.user ?? null);
-        setState({ user: data.user ?? null, loading: false });
-      })
-      .catch(() => {
-        if (!cancelled) setState((prev) => (prev.user ? prev : { user: null, loading: false }));
-      });
+    const load = () =>
+      fetch("/api/session", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : { user: null }))
+        .then((data: { user?: SessionUser | null }) => {
+          if (cancelled) return;
+          writeCachedSession(data.user ?? null);
+          setState({ user: data.user ?? null, loading: false });
+        })
+        .catch(() => {
+          if (!cancelled) setState((prev) => (prev.user ? prev : { user: null, loading: false }));
+        });
+    void load();
+    window.addEventListener(SESSION_REFRESH_EVENT, load);
     return () => {
       cancelled = true;
+      window.removeEventListener(SESSION_REFRESH_EVENT, load);
     };
   }, []);
 

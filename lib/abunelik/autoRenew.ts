@@ -1,9 +1,7 @@
 import "server-only";
-import { randomBytes } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import {
   CrmRenewalError,
-  crmRenewalExternalRef,
   fetchCrmSubscriptions,
   isCrmConfigured,
   pushCrmRenewalToCrm,
@@ -11,17 +9,11 @@ import {
   quoteCrmRenewal,
   type CrmSubscriptionItem,
 } from "@/lib/crmRenewals";
-import { CRM_RENEWAL_FLOW, type CrmRenewalPaymentMetadata } from "@/lib/crmRenewalCheckout";
-import {
-  autoRenewDecision,
-  pickAutoRenewMonths,
-  walletRenewalCharge,
-  type AutoRenewError,
-} from "@/lib/abunelik/autoRenewShared";
+import { autoRenewDecision, pickAutoRenewMonths, type AutoRenewError } from "@/lib/abunelik/autoRenewShared";
+import { chargeWalletForCrmRenewal } from "@/lib/abunelik/walletRenewal";
 import { processCardRow, type CardStats } from "@/lib/abunelik/cardCharge";
 
-/** Balansdan CRM yeniləməsi — Transaction.type (mağaza alışı deyil: PURCHASE/SERVICE_PURCHASE statistikasına düşmür). */
-export const CRM_RENEWAL_WALLET_TX_TYPE = "CRM_RENEWAL";
+export { CRM_RENEWAL_WALLET_TX_TYPE } from "@/lib/abunelik/walletRenewal";
 
 export type CrmAutoRenewStats = {
   checked: number;
@@ -49,8 +41,9 @@ function loadRows() {
 /**
  * Gündəlik cron addımı (/api/cron/subscriptions): avtomatik uzatması açıq CRM abunəlikləri. Mənbə `fundingSource`:
  * CARD → yadda saxlanmış kart (lib/abunelik/cardCharge.ts — xəbərdarlıq, razılıq məbləği, Epoint), WALLET → bitməyə
- * AUTO_RENEW_DAYS_BEFORE gün qalmış balansdan CRM qiyməti + 3% tutulur, `CrmRenewalOrder` (paymentSource WALLET)
- * yaranır və kart ödənişi ilə EYNİ yoldan CRM-ə gedir (`pushCrmRenewalToCrm` — idempotent externalRef).
+ * AUTO_RENEW_DAYS_BEFORE gün qalmış balansdan CRM qiyməti + 3% tutulur (`chargeWalletForCrmRenewal` — profildəki
+ * "Balansdan ödə" ilə eyni nüvə), `CrmRenewalOrder` (paymentSource WALLET) yaranır və kart ödənişi ilə EYNİ yoldan
+ * CRM-ə gedir (`pushCrmRenewalToCrm` — idempotent externalRef).
  *
  * Təhlükəsizlik: hesab bloklanıbsa və ya nömrə artıq bu hesaba bağlı deyilsə (`User.verifiedPhone` dəyişib)
  * avtomatik uzatma söndürülür — başqasının nömrəsinə pul getməsin. Qiymət yalnız CRM-dən (quote) gəlir.
@@ -152,76 +145,19 @@ async function processRow(row: Row, items: CrmSubscriptionItem[], stats: CrmAuto
   });
   if (claim.count !== 1) return;
 
-  const charge = walletRenewalCharge(quote.priceAzn);
-  const orderCode = `HON-${randomBytes(3).toString("hex").toUpperCase()}`;
-  const now = new Date().toISOString();
-  const metadata: CrmRenewalPaymentMetadata & { autoRenewId: string } = {
-    gateway: "wallet",
-    flow: CRM_RENEWAL_FLOW,
-    orderCode,
-    createdAt: now,
-    autoRenewId: row.id,
-    renewal: {
-      ref: row.ref,
-      kind: quote.kind,
-      title: quote.title,
-      months: quote.months,
-      priceCents: charge.priceCents,
-      serviceFeeCents: charge.serviceFeeCents,
-      topUpCents: 0,
-      chargeCents: charge.chargeCents,
-      phoneE164: row.phone,
-      quotedAt: now,
-      newEndDate: quote.newEndDate,
-    },
-  };
+  const result = await chargeWalletForCrmRenewal({ userId: row.userId, phone: row.phone, ref: row.ref, quote, autoRenewId: row.id });
 
-  const order = await prisma.$transaction(async (tx) => {
-    // Balans yoxlaması və tutma bir sorğuda — paralel alış balansı mənfiyə sala bilməz.
-    const debit = await tx.user.updateMany({
-      where: { id: row.userId, walletBalance: { gte: charge.chargeCents } },
-      data: { walletBalance: { decrement: charge.chargeCents } },
-    });
-    if (debit.count !== 1) return null;
-    const payment = await tx.transaction.create({
-      data: {
-        userId: row.userId,
-        type: CRM_RENEWAL_WALLET_TX_TYPE,
-        status: "SUCCESS",
-        amountAznCents: -charge.chargeCents,
-        orderCode,
-        metadata: JSON.stringify(metadata),
-      },
-      select: { id: true },
-    });
-    return tx.crmRenewalOrder.create({
-      data: {
-        paymentTransactionId: payment.id,
-        externalRef: crmRenewalExternalRef(payment.id),
-        orderCode,
-        userId: row.userId,
-        phone: row.phone,
-        ref: row.ref,
-        kind: quote.kind,
-        title: quote.title,
-        months: quote.months,
-        amountAznCents: charge.priceCents,
-        chargedAznCents: charge.chargeCents,
-        paymentSource: "WALLET",
-      },
-      select: { id: true },
-    });
-  });
-
-  if (!order) {
-    // Balans çatmır — dövrü geri aç, sabah yenidən yoxlanılsın (müştəri balansı artırana qədər).
+  if (!result.ok) {
+    // Balans çatmır / bu arada başqa yeniləmə açılıb və ya yenicə uzadılıb (məs. müştəri profildən "Balansdan ödə"
+    // ilə özü ödəyib) — dövrü geri aç, sabah yenidən yoxlanılsın (o vaxt CRM yeni bitmə tarixini göstərir).
     await prisma.crmAutoRenew.update({
       where: { id: row.id },
-      data: { renewedForEnd: row.renewedForEnd, lastError: "BALANCE" },
+      data: { renewedForEnd: row.renewedForEnd, ...(result.reason === "BALANCE" ? { lastError: "BALANCE" } : {}) },
     });
-    stats.lowBalance += 1;
+    if (result.reason === "BALANCE") stats.lowBalance += 1;
     return;
   }
+  const order = { id: result.orderId };
 
   await prisma.crmAutoRenew.update({
     where: { id: row.id },

@@ -4,11 +4,13 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { SITE_URL } from "@/lib/site";
 import { isAbunelikEnabled, resolveVerifiedPhone } from "@/lib/abunelik/session";
-import { CrmRenewalError, quoteCrmRenewal } from "@/lib/crmRenewals";
+import { CrmRenewalError, pushCrmRenewalToCrm, quoteCrmRenewal } from "@/lib/crmRenewals";
 import { CRM_RENEWAL_FLOW, type CrmRenewalPaymentMetadata } from "@/lib/crmRenewalCheckout";
 import { EPOINT_CART_PAYMENT_TYPE } from "@/lib/epointCartCheckout";
 import { createEpointCheckout, getEpointConfig } from "@/lib/epoint";
 import { renewalCharge } from "@/lib/abunelik/charge";
+import { chargeWalletForCrmRenewal } from "@/lib/abunelik/walletRenewal";
+import { fmtManat } from "@/lib/format";
 import { consumeRateLimit } from "@/lib/rateLimit";
 
 export const runtime = "nodejs";
@@ -36,10 +38,13 @@ const QUOTE_ERRORS: Record<string, string> = {
 };
 
 /**
- * POST /api/abunelik/renew  { ref, months, expectedPriceAzn }
+ * POST /api/abunelik/renew  { ref, months, expectedPriceAzn, payWith?: "card" | "wallet" }
  * Qiymət server tərəfdə CRM-dən alınır (klientin məbləği yalnız "qiymət dəyişib" yoxlaması üçündür;
- * `expectedPriceAzn` haqqsız CRM qiymətidir). Kartdan CRM qiyməti + 3% xidmət haqqı tutulur (`renewalCharge`),
- * minimum 5 AZN — fərq ödənişdən sonra cüzdana yazılır (səbət qaydası).
+ * `expectedPriceAzn` haqqsız CRM qiymətidir).
+ *   card (default) — Epoint səhifəsi: CRM qiyməti + 3% (`renewalCharge`), minimum 5 AZN — fərq ödənişdən sonra
+ *     cüzdana yazılır (səbət qaydası).
+ *   wallet — balansdan dərhal: CRM qiyməti + 3% (`walletRenewalCharge`, minimum yoxdur), avtomatik uzatma ilə eyni
+ *     nüvə (`chargeWalletForCrmRenewal`), sonra CRM-ə göndərilir; CRM uzatmasa pul balansa özü qayıdır.
  */
 export async function POST(req: Request) {
   if (!isAbunelikEnabled()) return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -51,7 +56,10 @@ export async function POST(req: Request) {
   if (!user || user.id !== phone.uid) return NextResponse.json({ error: "Hesabınıza yenidən daxil olun.", code: "PHONE_UNVERIFIED" }, { status: 401 });
   if (user.disabled) return NextResponse.json({ error: "Bu hesab bloklanıb. Dəstək ilə əlaqə saxlayın." }, { status: 403 });
 
-  const body = (await req.json().catch(() => null)) as { ref?: string; months?: number; expectedPriceAzn?: number } | null;
+  const body = (await req.json().catch(() => null)) as
+    | { ref?: string; months?: number; expectedPriceAzn?: number; payWith?: string }
+    | null;
+  const payWith = body?.payWith === "wallet" ? "wallet" : "card";
   const ref = String(body?.ref ?? "").trim();
   const months = Math.floor(Number(body?.months));
   if (!/^(slot|fam|si|ni|ps):[\w-]+$/.test(ref) || !Number.isFinite(months) || months < 1 || months > 24) {
@@ -83,6 +91,8 @@ export async function POST(req: Request) {
       { status: 409 },
     );
   }
+
+  if (payWith === "wallet") return payFromWallet({ userId: user.id, phone: phone.e164, ref, quote });
 
   const config = getEpointConfig();
   if (!config && !epointMock()) {
@@ -180,4 +190,54 @@ export async function POST(req: Request) {
     },
   });
   return NextResponse.json({ ok: true, orderId: payment.id, orderCode, redirectUrl: checkout.redirect_url });
+}
+
+/** Balansdan ödə → CRM-ə göndər → nəticə dərhal (kabinet/Family) və ya "hazırlanır" (Individual / PS). */
+async function payFromWallet(input: {
+  userId: string;
+  phone: string;
+  ref: string;
+  quote: Awaited<ReturnType<typeof quoteCrmRenewal>>;
+}) {
+  const result = await chargeWalletForCrmRenewal(input);
+  if (!result.ok) {
+    if (result.reason !== "BALANCE") {
+      return NextResponse.json({ error: QUOTE_ERRORS.OPEN_RENEWAL, code: "OPEN_RENEWAL" }, { status: 409 });
+    }
+    const user = await prisma.user.findUnique({ where: { id: input.userId }, select: { walletBalance: true } });
+    const balanceCents = user?.walletBalance ?? 0;
+    return NextResponse.json(
+      {
+        error: `Balans çatmır: ${fmtManat(result.chargeCents)} lazımdır, balansında ${fmtManat(balanceCents)} var.`,
+        code: "LOW_BALANCE",
+        needCents: result.chargeCents,
+        balanceCents,
+      },
+      { status: 409 },
+    );
+  }
+
+  // CRM-ə çatmasa sifariş PENDING qalır (crmSyncError) — admin "CRM-ə yenidən göndər" ilə təkrarlayır, pul itmir.
+  const pushed = await pushCrmRenewalToCrm(result.orderId);
+  if (!pushed.ok) console.error("[abunelik:renew] wallet → CRM", result.orderId, pushed.error);
+  const [order, user] = await Promise.all([
+    prisma.crmRenewalOrder.findUnique({
+      where: { id: result.orderId },
+      select: { status: true, resultEndDate: true, refundStatus: true },
+    }),
+    prisma.user.findUnique({ where: { id: input.userId }, select: { walletBalance: true } }),
+  ]);
+  return NextResponse.json({
+    ok: true,
+    paidWith: "wallet",
+    orderId: result.orderId,
+    paymentTransactionId: result.paymentTransactionId,
+    orderCode: result.orderCode,
+    chargedCents: result.chargeCents,
+    /** SUCCESS — uzadıldı; PENDING — hazırlanır (Individual / PS) və ya CRM-ə hələ çatmayıb; FAILED — pul balansa qayıtdı */
+    status: order?.status ?? "PENDING",
+    resultEndDate: order?.resultEndDate?.toISOString() ?? null,
+    refunded: order?.refundStatus === "WALLET",
+    balanceCents: user?.walletBalance ?? 0,
+  });
 }

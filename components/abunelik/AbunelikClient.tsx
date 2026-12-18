@@ -11,6 +11,7 @@ import { NetflixCodesBox } from "@/components/abunelik/NetflixCodesBox";
 import { NetflixCodeManualNotice } from "@/components/abunelik/NetflixCodeManualNotice";
 import { SubscriptionReviewButton } from "@/components/abunelik/SubscriptionReview";
 import { canReviewSubscription } from "@/lib/subscriptionReviewShared";
+import { refreshSession } from "@/components/SessionProvider";
 import { renewalCharge } from "@/lib/abunelik/charge";
 import { parseCardRef, parseRenewRef } from "@/lib/abunelik/renewRef";
 import { CART_SERVICE_FEE_PCT } from "@/lib/cartServiceFee";
@@ -108,6 +109,11 @@ const input =
   "w-full rounded-xl border border-zinc-300 bg-white px-4 py-3 text-base outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-500/30 dark:border-white/10 dark:bg-zinc-900";
 const primaryBtn =
   "inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 px-4 py-3.5 text-sm font-black text-white shadow-[0_14px_34px_-16px_rgba(124,58,237,0.9)] transition hover:from-violet-500 hover:to-fuchsia-500 disabled:cursor-not-allowed disabled:opacity-60";
+
+const secondaryBtn =
+  "inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-zinc-300 bg-white px-4 py-3.5 text-sm font-black text-zinc-900 transition hover:border-violet-400 disabled:cursor-not-allowed disabled:opacity-60 dark:border-white/15 dark:bg-zinc-900 dark:text-white";
+
+export type PayWith = "card" | "wallet";
 
 /** dd.mm.yyyy (Asia/Baku, UTC+4). `toLocaleDateString("az-AZ")` brauzerdən asılı olaraq ISO formatı verir. */
 function fmtDate(iso: string | null) {
@@ -736,7 +742,7 @@ function SubscriptionCard({
 }: {
   item: Item;
   openRenewal: Renewal | null;
-  onPay: (item: Item, option: Option) => void;
+  onPay: (item: Item, option: Option, payWith: PayWith) => void;
   paying: boolean;
   /** WhatsApp ödəniş linki (?uzat=<ref>) və ya Kömək-dən keçid (?bax=<ref>) bu abunəlik üçündür — kart vurğulanır */
   focused?: boolean;
@@ -758,8 +764,20 @@ function SubscriptionCard({
     if (selected != null && !options.some((o) => o.months === selected)) setSelected(options[0]?.months ?? null);
   }, [options, selected]);
   const option = options.find((o) => o.months === selected) ?? null;
-  // Server (/api/abunelik/renew) eyni funksiya ilə hesablayır — düymədəki məbləğ kartdan tutulanla üst-üstə düşür.
+  // Server (/api/abunelik/renew) eyni funksiyalarla hesablayır — düymədəki məbləğ tutulanla üst-üstə düşür.
   const charge = option ? renewalCharge(option.priceAzn) : null;
+  // Balansdan: qiymət + 3%, kartın 5 ₼ minimumu yoxdur (avtomatik uzatma ilə eyni)
+  const walletCharge = option ? walletRenewalCharge(option.priceAzn).chargeCents : null;
+  const walletEnough = walletCharge != null && walletCents >= walletCharge;
+  // Balansdan ödəniş bank səhifəsiz dərhal gedir — təsadüfi klik olmasın deyə bir təsdiq addımı
+  const [confirmWallet, setConfirmWallet] = useState(false);
+  useEffect(() => setConfirmWallet(false), [selected]);
+  // Ödəniş bitdi (uğurlu və ya xəta) → təsdiq qutusu bağlansın, köhnə balansla yenidən basılmasın
+  const wasPaying = useRef(paying);
+  useEffect(() => {
+    if (wasPaying.current && !paying) setConfirmWallet(false);
+    wasPaying.current = paying;
+  }, [paying]);
   const creds = item.credentials;
   const hasCreds = !!creds && Object.values(creds).some(Boolean);
   const blocked = openRenewal ? "OPEN_RENEWAL" : item.blockedReason;
@@ -777,7 +795,7 @@ function SubscriptionCard({
     >
       {focused && focusMode === "renew" && canRenew && (
         <p className="mb-3 text-sm font-bold text-violet-700 dark:text-violet-300">
-          Müddəti seç və kartla ödə — abunəliyin dərhal uzadılır.
+          Müddəti seç, balansdan və ya kartla ödə — abunəliyin dərhal uzadılır.
         </p>
       )}
       <CardIssueNotice kind={item.kind} problem={item.status === "EXPIRED" ? null : item.problem} tickets={tickets} />
@@ -926,15 +944,58 @@ function SubscriptionCard({
                   Yeni bitmə tarixi: <span className="font-bold text-zinc-900 dark:text-white">{fmtDate(option.newEndDate)}</span>
                 </p>
               )}
-              <button
-                type="button"
-                disabled={!option || paying}
-                onClick={() => option && onPay(item, option)}
-                className={`${primaryBtn} mt-3`}
-              >
-                {paying ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                {charge ? `${fmtCents(charge.chargeCents)} kartla ödə` : "Müddət seç"}
-              </button>
+              {confirmWallet && walletEnough && option && walletCharge != null ? (
+                <div className="mt-3 rounded-2xl border border-violet-300 bg-violet-50 p-3 dark:border-violet-500/40 dark:bg-violet-500/10">
+                  <p className="text-sm text-zinc-800 dark:text-zinc-100">
+                    Balansından <span className="font-black tabular-nums">{fmtCents(walletCharge)}</span> tutulacaq,{" "}
+                    {item.title} {monthsLabel(option.months)} uzanacaq (yeni bitmə tarixi {fmtDate(option.newEndDate)}).
+                  </p>
+                  <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                    <button
+                      type="button"
+                      disabled={paying}
+                      onClick={() => onPay(item, option, "wallet")}
+                      className={primaryBtn}
+                    >
+                      {paying ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+                      Təsdiqlə və ödə
+                    </button>
+                    <button type="button" disabled={paying} onClick={() => setConfirmWallet(false)} className={secondaryBtn}>
+                      Ləğv et
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                  {/* Balans çatırsa əsas yol balansdır (bank səhifəsi yoxdur, 5 ₼ minimumu yoxdur) */}
+                  <button
+                    type="button"
+                    disabled={!option || paying || !walletEnough}
+                    onClick={() => setConfirmWallet(true)}
+                    className={`${walletEnough ? primaryBtn : secondaryBtn} flex-col !gap-0`}
+                  >
+                    <span>{walletCharge != null ? `${fmtCents(walletCharge)} balansdan ödə` : "Balansdan ödə"}</span>
+                    <span className="text-[11px] font-semibold opacity-80">Balans: {fmtCents(walletCents)}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!option || paying}
+                    onClick={() => option && onPay(item, option, "card")}
+                    className={walletEnough ? secondaryBtn : primaryBtn}
+                  >
+                    {paying ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                    {charge ? `${fmtCents(charge.chargeCents)} kartla ödə` : "Müddət seç"}
+                  </button>
+                </div>
+              )}
+              {option && walletCharge != null && !walletEnough && (
+                <p className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+                  Balansdan ödəmək üçün daha {fmtCents(walletCharge - walletCents)} lazımdır —{" "}
+                  <Link href="/profile/wallet" className="font-bold text-violet-700 underline dark:text-violet-300">
+                    balansı artır
+                  </Link>
+                </p>
+              )}
               {/* Xidmət haqqı ödənişdən ƏVVƏL görünməlidir (CLAUDE.md) — 3 sətirlik cədvəl əvəzinə bir sətir. */}
               {charge && (
                 <p className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
@@ -944,7 +1005,7 @@ function SubscriptionCard({
               )}
               {charge && charge.topUpCents > 0 && (
                 <p className="mt-1 text-center text-xs text-zinc-500 dark:text-zinc-400">
-                  Kartdan minimum {fmtCents(charge.chargeCents)} tutulur — {fmtCents(charge.topUpCents)} balansına qayıdır.
+                  Kartla ödəsən minimum {fmtCents(charge.chargeCents)} tutulur — {fmtCents(charge.topUpCents)} balansına qayıdır.
                 </p>
               )}
             </>
@@ -1197,18 +1258,41 @@ export default function AbunelikClient({
   };
 
   const startPayment = useCallback(
-    async (item: Item, option: Option) => {
+    async (item: Item, option: Option, payWith: PayWith) => {
       setPayingRef(item.ref);
       setError(null);
       try {
         const res = await fetch("/api/abunelik/renew", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ref: item.ref, months: option.months, expectedPriceAzn: option.priceAzn }),
+          body: JSON.stringify({ ref: item.ref, months: option.months, expectedPriceAzn: option.priceAzn, payWith }),
         });
         const json = await res.json().catch(() => null);
         if (res.ok && json?.redirectUrl) {
           window.location.href = json.redirectUrl;
+          return;
+        }
+        if (res.ok && json?.paidWith === "wallet") {
+          // Balansdan: bank səhifəsi yoxdur — nəticə burada; Individual / PS hazırlanırsa kartdakı kimi izlənir.
+          const paid = typeof json.chargedCents === "number" ? fmtCents(json.chargedCents) : "";
+          if (json.status === "SUCCESS") {
+            setPayBanner({
+              kind: "done",
+              text: `${item.title} uzadıldı${json.resultEndDate ? ` — yeni bitmə tarixi ${fmtDate(json.resultEndDate)}` : ""}. Balansından ${paid} tutuldu, təsdiq WhatsApp-a göndərildi.`,
+            });
+          } else if (json.status === "FAILED") {
+            setPayBanner({
+              kind: "err",
+              text: json.refunded
+                ? `${item.title} uzadıla bilmədi — ${paid} balansına qaytarıldı. Bizə WhatsApp-da yaz.`
+                : `${item.title} uzadıla bilmədi — komandamız sizinlə əlaqə saxlayacaq, ödəniş geri qaytarılacaq.`,
+            });
+          } else {
+            setPayBanner({ kind: "ok", text: `Balansından ${paid} tutuldu — yeniləmə emal olunur…`, txId: json.paymentTransactionId });
+          }
+          window.scrollTo({ top: 0, behavior: "smooth" });
+          void load(true);
+          refreshSession(); // header-dəki balans
           return;
         }
         if (json?.code === "PHONE_UNVERIFIED") {
@@ -1216,7 +1300,12 @@ export default function AbunelikClient({
           return;
         }
         setError(json?.error || "Ödəniş başlamadı. Yenidən cəhd et.");
-        if (json?.code === "PRICE_CHANGED" || json?.code === "OPEN_RENEWAL" || json?.code === "MONTHS_UNAVAILABLE") {
+        if (
+          json?.code === "PRICE_CHANGED" ||
+          json?.code === "OPEN_RENEWAL" ||
+          json?.code === "MONTHS_UNAVAILABLE" ||
+          json?.code === "LOW_BALANCE"
+        ) {
           void load(true);
         }
       } finally {

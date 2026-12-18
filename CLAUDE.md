@@ -320,7 +320,7 @@ yazanda da əlavə et:
 | --- | --- |
 | Səbət (kart, Apple/Google Pay, taksit, cüzdan, referal) | [checkout/route.ts](app/api/cart/checkout/route.ts) |
 | CRM abunəlik yeniləməsi (profil → Abunəliklərim, kart) | `renewalCharge` ([lib/abunelik/charge.ts](lib/abunelik/charge.ts)) — UI və server eyni funksiya |
-| CRM abunəliyinin balansdan avtomatik uzadılması | `walletRenewalCharge` ([lib/abunelik/autoRenewShared.ts](lib/abunelik/autoRenewShared.ts)) — 5 ₼ minimumu yoxdur |
+| CRM abunəliyinin balansdan uzadılması — profildə "Balansdan ödə" və avtomatik uzatma | `walletRenewalCharge` ([lib/abunelik/autoRenewShared.ts](lib/abunelik/autoRenewShared.ts)) — 5 ₼ minimumu yoxdur |
 | CRM abunəliyinin yadda saxlanmış kartdan avtomatik uzadılması | `renewalCharge` ([lib/abunelik/cardCharge.ts](lib/abunelik/cardCharge.ts)) — kart kimi, 5 ₼ minimumu ilə |
 | PS Plus / EA Play cüzdandan avto-yeniləmə | [cron/subscriptions](app/api/cron/subscriptions/route.ts) (xatırlatma/“balans çatmır” da qiymət+haqq ilə) |
 | Birbaşa alış (`/api/services/checkout`, `/api/games/[id]/purchase`) — UI çağırmır | route-ların özündə |
@@ -1281,8 +1281,8 @@ tipini ([psCustomer/lib/honsell-store.ts](../psCustomer/lib/honsell-store.ts)) d
 ⛔ **Müştəri CRM-ə heç bir formada girmir** — hər şeyi honsell.site-a daxil olub **profildə** görür:
 `/profile/abunelikler` — CRM-dəki bütün abunəliklər (Netflix kabineti, Spotify/YouTube Family, Netflix/Spotify
 Individual, PS Plus; aktiv + son 45 gün bitmiş), giriş məlumatları və **CRM `/pricing` qiyməti + 3% xidmət haqqı**
-ilə Epoint kartla yeniləmə (2026-11-ə qədər haqqsız idi; plitələrdə CRM qiyməti, altında "Abunəlik / Xidmət haqqı /
-Yekun", düymədə kartdan tutulan məbləğ). `/abunelik` artıq YALNIZ giriş səhifəsidir (nömrə + WhatsApp kodu → profil), data göstərmir;
+ilə yeniləmə — **balansdan** (2026-12) və ya Epoint kartla (2026-11-ə qədər haqqsız idi; plitələrdə CRM qiyməti,
+düymələrdə tutulan məbləğ). `/abunelik` artıq YALNIZ giriş səhifəsidir (nömrə + WhatsApp kodu → profil), data göstərmir;
 daxil olmuş istifadəçini profilə yönləndirir. Giriş səhifəsində "WhatsApp nömrəsi ilə daxil ol" düyməsi var.
 
 | Qat | Fayl |
@@ -1349,6 +1349,16 @@ daxil olmuş istifadəçini profilə yönləndirir. Giriş səhifəsində "Whats
   xidmət haqqını (xidmət verilmədi; haqq ödənişin metadata-sından, köhnələrdə 0; round-up onsuz da cüzdandadır) bir
   dəfə yazır; kart geri ödənişi Epoint kabinetindən. Qaytarma tək yerdədir: `refundCrmRenewalToWallet`
   ([lib/crmRenewalRefund.ts](lib/crmRenewalRefund.ts)).
+- **"Balansdan ödə"** (2026-12): "Uzat" bölməsində iki düymə — balans çatırsa əsas yol balansdır (bank səhifəsi yoxdur,
+  5 ₼ minimumu yoxdur), çatmırsa düymə söndürülür + "daha X ₼ lazımdır — balansı artır". Pul bank səhifəsiz dərhal
+  tutulduğu üçün **təsdiq addımı** var ("Balansından X ₼ tutulacaq… Təsdiqlə və ödə"). `POST /api/abunelik/renew`
+  `payWith: "wallet"` → avtomatik uzatma ilə EYNİ nüvə `chargeWalletForCrmRenewal` ([lib/abunelik/walletRenewal.ts](lib/abunelik/walletRenewal.ts)):
+  bir tranzaksiyada `User` sətri `FOR UPDATE` kilidlənir (iki paralel klik / klik + cron növbəyə düşür) → açıq PENDING
+  sifariş varsa `OPEN_RENEWAL` → (yalnız cron) son 24 saatda SUCCESS varsa `RECENT_RENEWAL` (cron-un CRM datası
+  köhnə ola bilər — müştəri arada özü ödəyibsə ikinci dəfə tutulmasın) → atomik balans tutma → `Transaction` CRM_RENEWAL (metadata `trigger: manual|auto`) +
+  `CrmRenewalOrder` WALLET → cavab yolunda `pushCrmRenewalToCrm` (kabinet/Family → dərhal "uzadıldı", Individual/PS →
+  "emal olunur", kartdakı kimi izlənir). CRM uzatmasa pul balansa özü qayıdır (`autoRefundWalletOrder`). Ödənişdən
+  sonra header balansı `refreshSession()` ([SessionProvider](components/SessionProvider.tsx)) ilə təzələnir.
 - **Balansdan avtomatik uzatma** (2026-11, PS Plus-dakı kimi): kartda "Balansdan avtomatik uzat" açarı + müddət →
   `POST /api/abunelik/auto-renew` (yalnız sübut olunmuş nömrənin, CRM-də uzatma seçimi olan abunəliyi; pul tutmur) →
   `CrmAutoRenew` (`userId + ref` unikal). Gündəlik `/api/cron/subscriptions` 4-cü addımı `runCrmAutoRenewals`
