@@ -7,6 +7,8 @@ import TurnstileWidget from "@/components/auth/TurnstileWidget";
 import { PhoneField } from "@/components/auth/PhoneCountryField";
 import type { CountryCode } from "@/lib/countryCodes";
 import { composePhone, splitPhone } from "@/lib/phoneCountry";
+import { NetflixTvAutoGuide } from "@/components/abunelik/NetflixTvAutoGuide";
+import { NetflixProfileName } from "@/components/abunelik/NetflixProfileName";
 import { NetflixCodesBox } from "@/components/abunelik/NetflixCodesBox";
 import { NetflixCodeManualNotice } from "@/components/abunelik/NetflixCodeManualNotice";
 import { SubscriptionReviewButton } from "@/components/abunelik/SubscriptionReview";
@@ -70,6 +72,8 @@ type Item = {
   problem?: { since: string | null } | null;
   /** Netflix otağı: "manual" — hesabın poçtu sistemə qoşulmayıb, kod sayta gəlmir (köhnə CRM-də yoxdur → auto). */
   netflixCodes?: "auto" | "manual" | null;
+  /** Netflix otağı: kabinet adını düzəltmək olar; `unknown` — hesabda tanınmayan ad görünüb (köhnə CRM-də yoxdur). */
+  profileName?: { unknown: { name: string; at: string } | null; tvAuto?: boolean } | null;
 };
 type PlanAnswer = "continue" | "remind" | "stop";
 type PasswordInfo = { lastChangedAt: string | null; changes: { at: string; reason: string }[] };
@@ -739,6 +743,7 @@ function SubscriptionCard({
   autoRenew,
   walletCents,
   onAutoRenewChange,
+  onProfileNameSaved,
 }: {
   item: Item;
   openRenewal: Renewal | null;
@@ -753,6 +758,7 @@ function SubscriptionCard({
   autoRenew: AutoRenewState | undefined;
   walletCents: number;
   onAutoRenewChange: (ref: string, state: AutoRenewState) => void;
+  onProfileNameSaved: () => void;
 }) {
   const options = useMemo(() => item.renewal?.options ?? [], [item.renewal?.options]);
   const [selected, setSelected] = useState<number | null>(options[0]?.months ?? null);
@@ -878,6 +884,17 @@ function SubscriptionCard({
               ) : (
                 <NetflixCodesBox itemRef={item.ref} />
               )}
+            </div>
+          )}
+          {item.profileName && (
+            <div className="mt-2 space-y-2">
+              {item.profileName.tvAuto && <NetflixTvAutoGuide kabinet={creds?.profile ?? item.subtitle ?? "öz kabinetin"} />}
+              <NetflixProfileName
+                itemRef={item.ref}
+                current={creds?.profile ?? item.subtitle ?? "—"}
+                unknown={item.profileName.unknown}
+                onSaved={onProfileNameSaved}
+              />
             </div>
           )}
           {showPayments && <PaymentHistory payments={payments} />}
@@ -1471,6 +1488,7 @@ export default function AbunelikClient({
           autoRenew={autoRenew[item.ref]}
           walletCents={walletCents}
           onAutoRenewChange={onAutoRenewChange}
+          onProfileNameSaved={() => void load(true)}
         />
       ),
     })),

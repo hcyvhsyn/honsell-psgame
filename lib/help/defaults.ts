@@ -33,7 +33,7 @@ export const DEFAULT_HELP_ARTICLES: HelpArticleSeed[] = [
       "Kodu e-poçta göndərməyi seç — kod hesabın poçtuna gəlir, biz onu avtomatik sayta ötürürük.",
       "Aşağıdakı «Netflix kodu» blokunu aç — 4 rəqəmli kod adətən 20–40 saniyəyə orada görünür.",
       "Kodu TV-yə yaz. Kod qısa müddət etibarlıdır — gecikdinsə, TV-dən yenisini istə.",
-      "«Netflix Evini yenilə» (Update Netflix Household) düyməsinə BASMA — o, bütün hesaba təsir edir.",
+      "«Netflix Evini yenilə» (Update Netflix Household) düyməsinə yalnız Netflix kartında «Bizə yazmadan özün aç» yazılıbsa bas — o hesablarda sistem özü təsdiqləyir. Yazılmayıbsa BASMA: o, bütün hesaba təsir edir.",
     ],
     action: "NETFLIX_CODE",
     needsSupport: false,

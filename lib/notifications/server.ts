@@ -49,6 +49,11 @@ async function cachedSubs(phone: string): Promise<CrmSubscriptionItem[]> {
   }
 }
 
+/** Müştəri kartda nəyisə dəyişdi (kabinet adı) → növbəti sorğu CRM-dən təzə oxusun. */
+export function forgetNotificationSubs(phone: string) {
+  caches.subs.delete(phone);
+}
+
 async function cachedCodes(phone: string): Promise<NetflixCodeInput[]> {
   const hit = caches.codes.get(phone);
   if (hit && Date.now() - hit.at < CODES_TTL_MS) return hit.value;

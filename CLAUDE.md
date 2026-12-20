@@ -1405,6 +1405,16 @@ daxil olmuş istifadəçini profilə yönləndirir. Giriş səhifəsində "Whats
   hesabın poçtuna göndərdiyi kodlar (son 15 dəq.) — `GET /api/abunelik/netflix-codes` → CRM `GET /api/partner/netflix-codes`
   (`verifiedPhone` ilə, yalnız aktiv otaq). Blok açılanda 3 dəq. hər 5 san. sorğulanır. Ortaq hesabda otaqların hamısı eyni
   kodları görür (profil + cihaz yazılır). Link HEÇ VAXT gəlmir — o, Netflix hesabına giriş edilmiş səhifə açır.
+- **Kabinet adı** (Netflix otağı, [NetflixProfileName](components/abunelik/NetflixProfileName.tsx), 2026-12): CRM kodu və TV
+  (hane) təsdiqini müştəriyə Netflix profil adı ilə bağlayır — müştəri adı Netflix-də dəyişibsə tanınmır. Kartda həmişə
+  "adı dəyişmisənsə mütləq burada da düzəlt" + forma → `POST /api/abunelik/profile-name` → CRM `POST
+  /api/partner/profile-name` (otaq adını yazır; icazəli simvollar və "başqa otağın adı" yoxlaması CRM-dədir, xəta mətni
+  oradan hazır gəlir). CRM `profileName.unknown` göndərirsə (hesabda tanınmayan ad görünüb) xəbərdarlıq güclənir, forma
+  həmin adla dolur və 🔔-da `profile_name` bildirişi çıxır — ortaq hesabın BÜTÜN müştərilərinə, kimin olduğunu bilmirik.
+- **TV təsdiqi avtomatik olan hesab** (CRM `profileName.tvAuto`, [NetflixTvAutoGuide](components/abunelik/NetflixTvAutoGuide.tsx), 2026-12):
+  kartda "TV «Netflix Evi» deyir? Bizə yazmadan özün aç" addımları — CRM-in WhatsApp mesajı (`netflix_household_auto`) ilə eyni.
+  Yalnız bu hesablarda "Netflix Evini yenilə" basmaq olar; qalanında Kömək məqaləsi "BASMA" deyir (`netflix-tv-ev-kodu`
+  qaralaması yenilənib, amma DB-də artıq yaranmış məqalə dəyişmir — admin `/admin/help-articles`-də düzəltməlidir).
 - **"Bitişdə nə edək?"** (Netflix kabineti / Family kartında, `RenewalPlanControl`): Davam edəcəm / Xəbərdarlıq
   istəyirəm / Davam etməyəcəm → `POST /api/abunelik/renewal-intent` → CRM `POST /api/partner/renewal-intent`. CRM-in
   WhatsApp sualı ("1 / 2 / 3", CRM `lib/renewal-question/`) ilə EYNİ nəticə — Kanban niyyəti; "davam edəcəm" deyənə üç

@@ -47,6 +47,11 @@ export type CrmSubscriptionItem = {
    * sistemə qoşulmayıb, kod bloku əvəzinə "adminə yaz" xəbərdarlığı. Yoxdursa (köhnə CRM) — "auto" kimi davran.
    */
   netflixCodes?: "auto" | "manual" | null;
+  /**
+   * Bitməmiş Netflix otağı (köhnə CRM-də yoxdur): kabinet adını saytdan düzəltmək olar. `unknown` — Netflix-in təsdiq
+   * səhifəsində görünən, hesabın heç bir otağına uyğun gəlməyən ad (son 14 gün). `tvAuto` — hesabda avtomatik TV təsdiqi açıqdır.
+   */
+  profileName?: { unknown: { name: string; at: string } | null; tvAuto?: boolean } | null;
 };
 export type RenewalPlanAnswer = "continue" | "remind" | "stop";
 export type CrmSubscriptionsResponse = {
@@ -166,6 +171,11 @@ export function fetchCrmStreamingStock() {
 
 export function quoteCrmRenewal(input: { phone: string; ref: string; months: number }) {
   return crmFetch<CrmQuote>("/api/partner/renewals/quote", { method: "POST", body: input });
+}
+
+/** Netflix otağının kabinet (profil) adı — CRM `AccountSlot.name`-ə yazır; rədd səbəbi `CrmRenewalError.message` / `code`. */
+export function setCrmProfileName(input: { phone: string; ref: string; name: string }) {
+  return crmFetch<{ ok: true; name: string; changed: boolean }>("/api/partner/profile-name", { method: "POST", body: input });
 }
 
 /** "Bitişdə nə edək?" — CRM Kanban niyyətinə yazır (Netflix kabineti / Family). */

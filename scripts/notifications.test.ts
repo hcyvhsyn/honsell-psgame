@@ -69,4 +69,20 @@ const base = { now, verified: true, crmItems: [], codes: [], renewals: [], siteS
   assert.match(items.find((i) => i.kind === "renewal_failed")!.body, /balansına qaytarıldı/);
   assert.match(items.find((i) => i.id.startsWith("sexp:"))!.title, /sabah bitir/);
 }
+// Kabinet adı tanınmır: sabit id + sabit an; ad düzələndə / abunə bitəndə / köhnələndə yoxdur
+{
+  const seen = new Date(now - DAY).toISOString();
+  const room = { ref: "slot:a", title: "Netflix Evimdə", status: "ACTIVE", endDate: new Date(now + 20 * DAY).toISOString(), daysLeft: 20 };
+  const kinds = (over: object) =>
+    buildNotifications({ ...base, crmItems: [{ ...room, profileName: { unknown: { name: "Kabinet B", at: seen } }, ...over }] }).filter((i) => i.kind === "profile_name");
+  const [n] = kinds({});
+  assert.equal(n.id, "prof:slot:a:Kabinet B");
+  assert.equal(n.at, seen);
+  assert.match(n.title, /Kabinet B/);
+  assert.equal(n.href, "/profile/abunelikler?bax=slot%3Aa");
+  assert.equal(kinds({ profileName: { unknown: null } }).length, 0);
+  assert.equal(kinds({ profileName: undefined }).length, 0);
+  assert.equal(kinds({ status: "EXPIRED" }).length, 0);
+  assert.equal(kinds({ profileName: { unknown: { name: "Kabinet B", at: new Date(now - 15 * DAY).toISOString() } } }).length, 0);
+}
 console.log("notifications: OK");

@@ -2,7 +2,7 @@
 
 /**
  * Sayt bildirişləri (header 🔔, 2026-11-30). Ayrıca bildiriş cədvəli YOXDUR — siyahı hər sorğuda mövcud
- * datadan qurulur: CRM abunəlikləri (bitir / bitdi / şifrə dəyişdi), Netflix kodları (CRM, son 15 dəq.),
+ * datadan qurulur: CRM abunəlikləri (bitir / bitdi / şifrə dəyişdi / kabinet adı tanınmır), Netflix kodları (CRM, son 15 dəq.),
  * saytdan yeniləmələr (`CrmRenewalOrder`) və saytdan alınan abunəliklər (`Subscription`). Oxunub-oxunmama
  * `User.notificationsReadAt`-dır: `at` ondan sonradırsa oxunmamışdır. Bildiriş id-ləri sabitdir (eyni hadisə
  * hər sorğuda eyni id) — client yeni Netflix kodunu id ilə tanıyır.
@@ -13,6 +13,7 @@ export type NotificationKind =
   | "sub_expiring"
   | "sub_expired"
   | "password_changed"
+  | "profile_name"
   | "renewal_done"
   | "renewal_failed"
   | "verify_phone";
@@ -66,6 +67,8 @@ export type CrmSubInput = {
   endDate: string | null;
   daysLeft: number | null;
   passwordInfo?: { lastChangedAt: string | null; changes: { at: string; reason: string }[] } | null;
+  /** Netflix otağı: hesabda tanınmayan kabinet adı görünüb (CRM) */
+  profileName?: { unknown: { name: string; at: string } | null } | null;
 };
 export type NetflixCodeInput = {
   id: string;
@@ -198,6 +201,22 @@ export function buildNotifications(input: BuildInput): SiteNotification[] {
         href: crmHref(s.ref),
       });
     }
+  }
+
+  // 2b) Netflix-də kabinet adı dəyişib, sistemdə köhnə qalıb — müştəri özünü tanıyıb kartda düzəldir
+  for (const s of input.crmItems) {
+    const u = s.profileName?.unknown;
+    const at = ms(u?.at);
+    if (!u || s.status === "EXPIRED" || !Number.isFinite(at) || now - at > EVENT_SHOW_DAYS * DAY) continue;
+    out.push({
+      id: `prof:${s.ref}:${u.name}`,
+      kind: "profile_name",
+      tone: "warning",
+      title: `Netflix-də «${u.name}» kabineti səninkidir?`,
+      body: "Kabinet adını dəyişmisənsə, saytda da mütləq düzəlt — yoxsa TV təsdiqi gecikir.",
+      at: iso(at),
+      href: `/profile/abunelikler?bax=${encodeURIComponent(s.ref)}`,
+    });
   }
 
   // 3) Saytdan yeniləmələr
