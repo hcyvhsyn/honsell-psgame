@@ -181,6 +181,8 @@ const BLOCKED_NOTE: Record<string, string> = {
   PENDING: "Hazırlanır — hazır olan kimi WhatsApp-a xəbər gələcək.",
   NO_PRICE: "Bu abunəliyi yeniləmək üçün bizə WhatsApp-da yaz.",
   NOT_RENEWABLE: "Bu abunəliyi yeniləmək üçün bizə WhatsApp-da yaz.",
+  // CRM: Netflix otaqlarının (ortaq hesab) uzadılması bağlıdır — satış yalnız fərdi paketdir (kartda link də var)
+  SALES_CLOSED: "Ortaq Netflix otaqlarının uzadılması dayandırılıb. Netflix artıq fərdi paket kimi satılır — bir paket bir ailə üçündür.",
 };
 
 /**
@@ -1036,6 +1038,14 @@ function SubscriptionCard({
           ) : (
             <p className="text-sm text-zinc-500 dark:text-zinc-400">
               {BLOCKED_NOTE[blocked ?? "NOT_RENEWABLE"] ?? BLOCKED_NOTE.NOT_RENEWABLE}
+              {blocked === "SALES_CLOSED" && (
+                <>
+                  {" "}
+                  <Link href="/streaming/netflix" className="font-bold text-violet-700 underline dark:text-violet-300">
+                    Netflix paketlərinə bax
+                  </Link>
+                </>
+              )}
             </p>
           )}
           {options.length > 0 && (

@@ -1437,6 +1437,10 @@ daxil olmuş istifadəçini profilə yönləndirir. Giriş səhifəsində "Whats
   WhatsApp sualı ("1 / 2 / 3", CRM `lib/renewal-question/`) ilə EYNİ nəticə — Kanban niyyəti; "davam edəcəm" deyənə üç
   xəbərdarlıq yox, bitmə günü yalnız ödəniş linki gedir. Seçim yalnız CRM `renewalPlan` göndərəndə görünür (SLOT/FAMILY,
   bitməmiş) və avtomatik uzatma açıq olanda gizlənir. Saytdan seçəndə WhatsApp mesajı getmir.
+- **Netflix otaqları saytda uzadılmır** (2026-12-22, CRM açarı — /pricing → "honsell.site — qiymət və satış", default
+  bağlı; satış yalnız fərdidir): CRM ortaq Netflix otağını `blockedReason: "SALES_CLOSED"` + boş `options` ilə göndərir →
+  kartda "Uzat" / ödəniş / avtomatik uzatma yoxdur, `BLOCKED_NOTE.SALES_CLOSED` + `/streaming/netflix` linki görünür,
+  `renewalPlan` gəlmir. Avtomatik uzatma (balans / kart) onu `BLOCKED` sayır — pul tutulmur; quote 409 `NOT_RENEWABLE`.
 - **WhatsApp birbaşa giriş linki:** CRM yazan hər müştəri üçün 7 gündə bir `POST /api/partner/abunelik-link` ilə link istəyir →
   `/abunelik/giris?t=<token>` (24 saat, `createLinkToken`, `k: "link"`). Route müştərini `loginByPhone` ilə nömrəyə
   bağlı sayt hesabına daxil edir və tokensiz `/profile/abunelikler`-ə yönləndirir (abunəliyi olmayan müştəri — CRM
