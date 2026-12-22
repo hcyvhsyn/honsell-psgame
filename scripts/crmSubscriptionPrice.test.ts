@@ -16,11 +16,15 @@ import {
   readCrmPrice,
   waitsCrmPrice,
   withCrmActivation,
+  availabilityState,
+  decideAvailability,
+  isCrmPaused,
 } from "@/lib/crmSubscriptionPrice";
 import {
   buildStorePackage,
   compareStorePackages,
   parseSubscriptionPricesBody,
+  parseSubscriptionAvailabilityBody,
   type PackagePlatformRow,
 } from "@/lib/crmSubscriptionPackages";
 
@@ -127,6 +131,7 @@ assert.deepEqual(cabinet, {
   variantSlug: null,
   planTier: null,
   sellable: true,
+  availability: "on",
   crm: { key: crmPrice.key, newAzn: 30, activeAzn: 25, syncedAt: crmPrice.syncedAt },
 });
 
@@ -242,5 +247,72 @@ assert.deepEqual(lockedAdminPrice(null, true), { priceAznCents: 0, isActive: fal
 assert.deepEqual(lockedAdminPrice({ priceAznCents: 0 }, false), { priceAznCents: 0, isActive: false, waitForCrm: false });
 assert.equal(waitsCrmPrice(withCrmActivation({ a: 1 }, true)), true);
 assert.equal(waitsCrmPrice(withCrmActivation({ a: 1, crmActivateOnPrice: true }, false)), false);
+
+// ── Satışı CRM-dən aç / bağla (2026-12): pause yalnız satışdakını bağlayır, resume yalnız onu açır ──
+{
+  const now = new Date("2026-12-22T10:00:00.000Z");
+  const on = { isActive: true, priceAznCents: 1200, metadata: { service: "X", crmPrice } };
+  const off = { isActive: false, priceAznCents: 1200, metadata: { service: "X" } };
+  const waiting = { isActive: false, priceAznCents: 0, metadata: { crmActivateOnPrice: true } };
+
+  const paused = decideAvailability(on, "pause", now);
+  assert.equal(paused.isActive, false);
+  assert.equal(paused.changed, true);
+  assert.equal(paused.state, "paused");
+  assert.deepEqual(paused.metadata.crmPaused, { at: now.toISOString(), waiting: false });
+  assert.deepEqual(paused.metadata.crmPrice, crmPrice, "pause CRM qiymətinə toxunmur");
+
+  // Bağlı paket dayandırılmır — resume onu açmasın (qəsdən bağlanmış müddət / köhnə dublikat)
+  const offPaused = decideAvailability(off, "pause", now);
+  assert.equal(offPaused.changed, false);
+  assert.equal(isCrmPaused(offPaused.metadata), false);
+  assert.equal(decideAvailability(off, "resume", now).changed, false, "bayraqsız paket resume ilə açılmır");
+
+  // Dayandırılan geri açılır, bayraq silinir; təkrar pause dəyişiklik deyil (tarix yenilənmir)
+  const back = decideAvailability({ ...on, isActive: false, metadata: paused.metadata }, "resume", now);
+  assert.equal(back.isActive, true);
+  assert.equal(back.state, "on");
+  assert.equal(isCrmPaused(back.metadata), false);
+  assert.equal(decideAvailability({ ...on, isActive: false, metadata: paused.metadata }, "pause", now).changed, false);
+
+  // CRM qiymətini gözləyən paket: pause gözləməni dayandırır, resume gözləməyə qaytarır (qiymətsiz aktiv olmur)
+  const waitPaused = decideAvailability(waiting, "pause", now);
+  assert.equal(waitPaused.isActive, false);
+  assert.equal(waitsCrmPrice(waitPaused.metadata), false, "dayandırılmış paket CRM qiyməti gələndə özü açılmasın");
+  const waitBack = decideAvailability({ ...waiting, metadata: waitPaused.metadata }, "resume", now);
+  assert.equal(waitBack.isActive, false);
+  assert.equal(waitBack.state, "waiting");
+
+  // on / off — tək paket; qiymətsiz paket "on" ilə aktiv olmur
+  assert.deepEqual(
+    { a: decideAvailability(off, "on").isActive, s: decideAvailability(off, "on").state },
+    { a: true, s: "on" },
+  );
+  const noPrice = decideAvailability({ isActive: false, priceAznCents: 0, metadata: {} }, "on");
+  assert.equal(noPrice.isActive, false);
+  assert.equal(noPrice.state, "waiting");
+  const closed = decideAvailability({ ...on, metadata: { ...on.metadata, crmPaused: { at: "x" } } }, "off");
+  assert.equal(closed.isActive, false);
+  assert.equal(isCrmPaused(closed.metadata), false, "off əl qərarıdır — resume onu açmasın");
+  assert.equal(decideAvailability(on, "on").changed, false);
+
+  // Store admin dayandırılmış paketi özü açıb → resume yalnız bayrağı silir
+  const adminOpened = decideAvailability({ ...on, metadata: paused.metadata }, "resume", now);
+  assert.equal(adminOpened.isActive, true);
+  assert.equal(adminOpened.changed, true);
+  assert.equal(isCrmPaused(adminOpened.metadata), false);
+
+  assert.equal(availabilityState(on), "on");
+  assert.equal(availabilityState(off), "off");
+  assert.equal(availabilityState(waiting), "waiting");
+  assert.equal(availabilityState({ isActive: false, metadata: paused.metadata }), "paused");
+
+  assert.ok(parseSubscriptionAvailabilityBody({ items: [{ id: "a", action: "pause" }] }).ok);
+  assert.ok(parseSubscriptionAvailabilityBody({ items: [] }).ok);
+  assert.equal(parseSubscriptionAvailabilityBody({ items: [{ id: "a", action: "delete" }] }).ok, false);
+  assert.equal(parseSubscriptionAvailabilityBody({ items: [{ id: "a", action: "on" }, { id: "a", action: "off" }] }).ok, false);
+  assert.equal(parseSubscriptionAvailabilityBody({ items: "a" }).ok, false);
+  assert.equal(parseSubscriptionAvailabilityBody(null).ok, false);
+}
 
 console.log("crmSubscriptionPrice: OK");

@@ -243,6 +243,7 @@ Tək mənbə: [lib/streamingAccess.ts](lib/streamingAccess.ts) (client-safe). Ad
 | --- | --- |
 | `GET /api/partner/subscription-packages` | CRM oxuyur: BÜTÜN `STREAMING` + music `PLATFORM` paketləri (WORK/AI yox, aktiv olmayanlar da) — `planKey`, `planLabel`, `months`, `seats`, `sellable`, `crm` |
 | `POST /api/partner/subscription-prices` | CRM yazır: `{ items: [{ id, key, newAznCents, activeAznCents }], release? }` → bir tranzaksiya → `revalidateSubscriptionPrices` |
+| `POST /api/partner/subscription-availability` | CRM satışı açır / bağlayır: `{ items: [{ id, action: on \| off \| pause \| resume }] }` → `decideAvailability` (saf) → bir tranzaksiya → `revalidateSubscriptionPrices` |
 
 - **`newAzn` = saytın qiyməti** — `priceAznCents`-ə yazılır; vitrin, səbət, checkout, dəst kartları onu oxuyur (onlara
   dəyişiklik lazım olmadı). **`activeAzn` = yalnız ipucu**: Netflix (otaq + öz hesab) və Spotify alış səhifəsində,
@@ -261,8 +262,14 @@ Tək mənbə: [lib/streamingAccess.ts](lib/streamingAccess.ts) (client-safe). Ad
 - ⚠️ **Paket metadata-sını yazan HƏR admin yolu `crmPrice`-ı saxlamalıdır** — sıfırdan quranlar (`buildProductMetadata`,
   music `UPSERT_PRODUCT`, platforms `UPSERT`) `keepCrmPrice` ilə, qalanları (`applyDerived`, `SET_SERVICE_*`, referal,
   vitrin bayrağı) `...meta` yayaraq. Yeni yazma yolunda da — yoxsa kilid səssizcə itir və admin qiyməti satılır.
-- **`isActive` store admin-in qərarıdır** — CRM ona toxunmur. Cədvəldə CRM xanası "söndür" / "satışa qaytar" ilə
-  satışdan çıxır / qayıdır (boş xana = `isActive=false`, əvvəlki kimi).
+- **`isActive`-i həm store admin, həm CRM dəyişir** (2026-12-22): store admin cədvəldə xananı söndürür / açır; CRM
+  `/pricing` → "honsell.site — qiymət və satış"-da planı **Dayandır / Satışa qaytar** və paketi açar ilə açıb-bağlayır
+  (`/api/partner/subscription-availability`). `pause` yalnız satışda olan / CRM qiymətini gözləyən paketi bağlayır və
+  `metadata.crmPaused` (`{ at, waiting }`) qoyur; `resume` YALNIZ bu bayraqlı paketləri açır — qəsdən bağlanmış müddət / köhnə
+  dublikat paket açılmır. `on`/`off` tək paketdir və bayrağı silir. Qiymətsiz paket heç vaxt aktiv olmur (`lockedAdminPrice` —
+  CRM qiymətini gözləyir). Dayandırılmış paket CRM qiyməti gələndə özü açılmır (`crmActivateOnPrice` silinir). Admin
+  cədvəli / music admin "CRM-dən dayandırılıb" nişanı göstərir. Paket cavabında `availability: on | off | waiting | paused`.
+  Qaydalar `lib/crmSubscriptionPrice.ts` (`decideAvailability`, `availabilityState`), test `npm run test:crmprice`.
 - Keş: `revalidateSubscriptionPrices` ([lib/revalidate.ts](lib/revalidate.ts)) — "home" + "service-bundles" tag-ları,
   `/streaming/*`, `/music/*` (Spotify ISR-dir). Yalnız material dəyişiklikdə (qiymət / CRM qiyməti / release) — eyni
   dəyərlə təkrar sinxron keşi pozmur. Music admin də indi "home" tag-ını təmizləyir (əvvəl yalnız path idi).

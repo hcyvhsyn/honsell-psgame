@@ -19,7 +19,13 @@ import {
 } from "@/lib/streamingAccess";
 import { getServiceVariant } from "@/lib/streamingVariants";
 import { SPOTIFY_PLAN_LABELS, isValidSpotifyPlanTier } from "@/lib/platformSubscriptions";
-import { readCrmPrice } from "@/lib/crmSubscriptionPrice";
+import {
+  CRM_AVAILABILITY_ACTIONS,
+  availabilityState,
+  readCrmPrice,
+  type CrmAvailabilityAction,
+  type CrmAvailabilityState,
+} from "@/lib/crmSubscriptionPrice";
 
 export type StorePackage = {
   id: string;
@@ -47,6 +53,11 @@ export type StorePackage = {
   sellable: boolean;
   /** metadata.crmPrice — CRM-in son yazdığı qiymət (yoxdursa null → admin qiyməti). */
   crm: { key: string; newAzn: number; activeAzn: number | null; syncedAt: string } | null;
+  /**
+   * Satış vəziyyəti (2026-12, CRM-dən aç / bağla): `on` satışdadır, `off` bağlıdır, `waiting` açılıb amma CRM
+   * qiymətini gözləyir (`crmActivateOnPrice`), `paused` CRM planı dayandırıb (`crmPaused` — «Satışa qaytar» açır).
+   */
+  availability: CrmAvailabilityState;
 };
 
 /** `StreamingPlatform`-dan ad qurmaq üçün lazım olan sahələr. */
@@ -117,6 +128,7 @@ export function buildStorePackage(
     priceAzn: p.priceAznCents / 100,
     months: positiveInt(m.durationMonths) ?? 1,
     sellable: isSellableServiceProduct({ type: p.type, metadata: p.metadata }),
+    availability: availabilityState(p),
     crm: crm
       ? {
           key: crm.key,
@@ -263,4 +275,37 @@ export function parseSubscriptionPricesBody(body: unknown): ParsedCrmPrices {
   }
 
   return { ok: true, items, release };
+}
+
+// ─── POST /api/partner/subscription-availability body ───────────────────────
+
+export type CrmAvailabilityItem = { id: string; action: CrmAvailabilityAction };
+
+export type ParsedCrmAvailability = { ok: true; items: CrmAvailabilityItem[] } | { ok: false; error: string };
+
+/**
+ * `{ items: [{ id, action: "on" | "off" | "pause" | "resume" }] }` — səhv body → `ok: false` (route 400).
+ * Eyni id iki dəfə → səhv (qərar birmənalı olsun). Boş siyahı səhv deyil (heç nə dəyişmir).
+ */
+export function parseSubscriptionAvailabilityBody(body: unknown): ParsedCrmAvailability {
+  const fail = (error: string): ParsedCrmAvailability => ({ ok: false, error });
+  if (!body || typeof body !== "object" || Array.isArray(body)) return fail("Body JSON obyekt olmalıdır.");
+  const raw = (body as Record<string, unknown>).items;
+  if (!Array.isArray(raw)) return fail("`items` massiv olmalıdır.");
+  if (raw.length > MAX_CRM_PRICE_ITEMS) return fail(`\`items\` ən çox ${MAX_CRM_PRICE_ITEMS} sətir ola bilər.`);
+  const seen = new Set<string>();
+  const items: CrmAvailabilityItem[] = [];
+  for (const [i, entry] of raw.entries()) {
+    const at = `items[${i}]`;
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return fail(`${at} obyekt olmalıdır.`);
+    const r = entry as Record<string, unknown>;
+    if (!isId(r.id)) return fail(`${at}.id boş olmayan string olmalıdır.`);
+    if (seen.has(r.id)) return fail(`${at}.id təkrarlanır: ${r.id}`);
+    if (!CRM_AVAILABILITY_ACTIONS.includes(r.action as CrmAvailabilityAction)) {
+      return fail(`${at}.action on | off | pause | resume olmalıdır.`);
+    }
+    seen.add(r.id);
+    items.push({ id: r.id, action: r.action as CrmAvailabilityAction });
+  }
+  return { ok: true, items };
 }

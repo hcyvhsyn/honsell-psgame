@@ -124,6 +124,85 @@ export function withCrmActivation<T extends Record<string, unknown>>(metadata: T
   return next as T;
 }
 
+// ─── Satışı CRM-dən aç / bağla (2026-12) ─────────────────────────────────────
+
+/**
+ * CRM planı "dayandırıb" (`pause`) — paket satışda idi (və ya CRM qiymətini gözləyirdi), CRM onu bağladı.
+ * "Satışa qaytar" (`resume`) YALNIZ bu bayraqlı paketləri açır: qəsdən bağlanmış müddət / köhnə dublikat
+ * paketlər açılmır. Dəyər: `{ at, waiting }` — `waiting` = dayandırılanda CRM qiymətini gözləyirdi.
+ */
+export const CRM_PAUSED_KEY = "crmPaused";
+
+export const CRM_PAUSED_NOTE = "CRM-dən dayandırılıb — CRM /pricing → honsell.site-da «Satışa qaytar»";
+
+export function isCrmPaused(metadata: unknown): boolean {
+  const v = metaObject(metadata)?.[CRM_PAUSED_KEY];
+  return v != null && v !== false;
+}
+
+/** CRM-in paket üzrə əmri: `on`/`off` — tək paket; `pause`/`resume` — planın hamısı (əvvəlki vəziyyət yadda qalır). */
+export type CrmAvailabilityAction = "on" | "off" | "pause" | "resume";
+export const CRM_AVAILABILITY_ACTIONS: readonly CrmAvailabilityAction[] = ["on", "off", "pause", "resume"];
+
+/** Paketin satış vəziyyəti (CRM-ə göstərilən): satışda / bağlı / CRM qiymətini gözləyir / CRM dayandırıb. */
+export type CrmAvailabilityState = "on" | "off" | "waiting" | "paused";
+
+export function availabilityState(p: { isActive: boolean; metadata: unknown }): CrmAvailabilityState {
+  if (p.isActive) return "on";
+  if (isCrmPaused(p.metadata)) return "paused";
+  return waitsCrmPrice(p.metadata) ? "waiting" : "off";
+}
+
+/**
+ * CRM əmrindən sonra paketin `isActive` + metadata-sı (saf). Qiymətsiz paket aktiv OLMUR — `on`/`resume`
+ * onu CRM qiymətini gözləməyə qoyur (store admin-in "aç"ı ilə eyni qayda, `lockedAdminPrice`).
+ * `changed: false` → yazmağa ehtiyac yoxdur.
+ */
+export function decideAvailability(
+  row: { isActive: boolean; priceAznCents: number; metadata: unknown },
+  action: CrmAvailabilityAction,
+  now: Date = new Date(),
+): { isActive: boolean; metadata: Record<string, unknown>; changed: boolean; state: CrmAvailabilityState } {
+  const meta = { ...(metaObject(row.metadata) ?? {}) };
+  const waiting = waitsCrmPrice(meta);
+  const paused = isCrmPaused(meta);
+  let isActive = row.isActive;
+
+  const open = () => {
+    const priced = lockedAdminPrice(row, true);
+    isActive = priced.isActive;
+    if (priced.waitForCrm) meta[CRM_ACTIVATE_ON_PRICE_KEY] = true;
+    else delete meta[CRM_ACTIVATE_ON_PRICE_KEY];
+    delete meta[CRM_PAUSED_KEY];
+  };
+
+  if (action === "on") open();
+  else if (action === "off") {
+    isActive = false;
+    delete meta[CRM_ACTIVATE_ON_PRICE_KEY];
+    delete meta[CRM_PAUSED_KEY];
+  } else if (action === "pause") {
+    // Yalnız satışda olan / CRM qiymətini gözləyən paket dayandırılır — bağlı paket bağlı qalır (resume onu açmasın)
+    if (!paused && (row.isActive || waiting)) {
+      isActive = false;
+      delete meta[CRM_ACTIVATE_ON_PRICE_KEY];
+      meta[CRM_PAUSED_KEY] = { at: now.toISOString(), waiting: !row.isActive && waiting };
+    }
+  } else if (paused) {
+    // resume: store admin arada özü açıbsa yalnız bayraq silinir
+    if (row.isActive) delete meta[CRM_PAUSED_KEY];
+    else open();
+  }
+
+  const before = metaObject(row.metadata) ?? {};
+  const changed =
+    isActive !== row.isActive ||
+    waitsCrmPrice(meta) !== waiting ||
+    isCrmPaused(meta) !== paused ||
+    JSON.stringify(meta[CRM_PAUSED_KEY] ?? null) !== JSON.stringify(before[CRM_PAUSED_KEY] ?? null);
+  return { isActive, metadata: meta, changed, state: availabilityState({ isActive, metadata: meta }) };
+}
+
 /**
  * Alış səhifəsindəki "Aktiv abunəçilər uzadanda: X ₼" ipucu. Yalnız Netflix və Spotify — onların
  * sayt sifarişi CRM-ə gedir və profildən CRM qiyməti ilə uzadılır; qalan xidmətlərdə null.

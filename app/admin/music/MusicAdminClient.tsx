@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { uploadAdminImage } from "@/lib/uploadImageClient";
 import { Loader2, Plus, Edit2, Upload, Trash2 } from "lucide-react";
 import { useDialog } from "@/lib/dialogs";
-import { CRM_PRICE_LOCK_NOTE, CRM_PRICE_PENDING_NOTE, readCrmPrice, waitsCrmPrice } from "@/lib/crmSubscriptionPrice";
+import { CRM_PAUSED_NOTE, CRM_PRICE_LOCK_NOTE, CRM_PRICE_PENDING_NOTE, isCrmPaused, readCrmPrice, waitsCrmPrice } from "@/lib/crmSubscriptionPrice";
 
 type Product = {
   id: string;
@@ -766,6 +766,11 @@ export default function MusicAdminClient() {
                           ) : (
                             <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-700">
                               {p.priceAznCents > 0 ? "CRM-də bağlanmayıb" : waitsCrmPrice(p.metadata) ? "CRM qiyməti gözlənilir" : "qiymət yoxdur"}
+                            </span>
+                          )}
+                          {!p.isActive && isCrmPaused(p.metadata) && (
+                            <span title={CRM_PAUSED_NOTE} className="rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">
+                              CRM-dən dayandırılıb
                             </span>
                           )}
                         </span>

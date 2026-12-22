@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Check, Loader2, MoreHorizontal, RotateCcw } from "lucide-react";
 import { STREAMING_DURATION_OPTIONS } from "@/lib/streamingAccess";
-import { CRM_PRICE_LOCK_NOTE, CRM_PRICE_PENDING_NOTE, isCrmPriced, waitsCrmPrice } from "@/lib/crmSubscriptionPrice";
+import { CRM_PAUSED_NOTE, CRM_PRICE_LOCK_NOTE, CRM_PRICE_PENDING_NOTE, isCrmPaused, isCrmPriced, waitsCrmPrice } from "@/lib/crmSubscriptionPrice";
 import { btn, postStreaming } from "./adminUi";
 import { formatAzn, readProductMeta, type AdminProduct, type TierView } from "./streamingAdminModel";
 
@@ -108,7 +108,9 @@ export default function PriceGrid({
     const label = `${months} ay${seats > 1 ? `, ${seats} nəfər` : ""}`;
 
     let state: { text: string; cls: string; title: string };
-    if (price == null) {
+    if (!on && product && !product.isActive && isCrmPaused(product.metadata)) {
+      state = { text: "CRM-dən dayandırılıb", cls: "text-rose-600", title: CRM_PAUSED_NOTE };
+    } else if (price == null) {
       state = on
         ? { text: "CRM qiyməti gözlənilir", cls: "text-amber-700", title: CRM_PRICE_PENDING_NOTE }
         : { text: "qiymət yoxdur", cls: "text-zinc-400", title: CRM_PRICE_PENDING_NOTE };
