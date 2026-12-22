@@ -52,9 +52,17 @@ export type CrmSubscriptionItem = {
    * səhifəsində görünən, hesabın heç bir otağına uyğun gəlməyən ad (son 14 gün). `tvAuto` — hesabda avtomatik TV təsdiqi açıqdır.
    */
   profileName?: { unknown: { name: string; at: string } | null; tvAuto?: boolean } | null;
+  /**
+   * Hesab bağlanıb, istifadə olunmamış müddətin pulu balansa qaytarılır (CRM "Geri ödənişlər", köhnə CRM-də yoxdur).
+   * `pending` — növbədədir (məbləğ təxminidir, CRM problem tarixini dəqiqləşdirə bilər); `credited` — balansa yazılıb.
+   */
+  refund?: { amountAzn: number; status: "pending" | "credited"; at: string | null } | null;
 };
 export type RenewalPlanAnswer = "continue" | "remind" | "stop";
+/** Müştərinin bağlanan hesablar üzrə geri ödənişləri (CRM "Geri ödənişlər"; köhnə CRM-də yoxdur). */
+export type CrmRefundEntry = { ref: string; title: string; amountAzn: number; status: "pending" | "credited"; at: string | null };
 export type CrmSubscriptionsResponse = {
+  refunds?: CrmRefundEntry[];
   phone9: string;
   customerName: string | null;
   firstName: string | null;

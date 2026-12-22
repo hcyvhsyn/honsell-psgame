@@ -114,6 +114,7 @@ export async function GET() {
         cardsEnabled,
         cards,
         tickets,
+        refunds: crm.refunds ?? [],
       },
       { headers: { "Cache-Control": "no-store" } },
     );

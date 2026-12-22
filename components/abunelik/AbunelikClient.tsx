@@ -31,6 +31,8 @@ import {
 } from "@/components/profile/subscriptionUi";
 import type { SubscriptionPayment } from "@/lib/abunelik/paymentHistory";
 import { CardIssueNotice, type SupportTicket } from "@/components/help/supportTickets";
+import { CrmRefundNotice, CrmRefundsList } from "@/components/abunelik/CrmRefundNotice";
+import type { CrmRefundEntry } from "@/lib/crmRenewals";
 import { helpHref, helpServiceOf, netflixCodeRequestMessage } from "@/lib/help/shared";
 import {
   AUTO_RENEW_DAYS_BEFORE,
@@ -53,6 +55,8 @@ type Option = { months: number; priceAzn: number; newEndDate: string };
 type Item = {
   ref: string;
   kind: "SLOT" | "FAMILY" | "SI" | "NI" | "PS" | "STREAMING" | "LINKEDIN";
+  /** Bağlanan hesabın geri ödənişi (CRM "Geri ödənişlər", balansa qaytarılır) */
+  refund?: { amountAzn: number; status: "pending" | "credited"; at: string | null } | null;
   category: string;
   title: string;
   subtitle: string | null;
@@ -104,6 +108,8 @@ type ListData = {
   cards?: SavedCardView[];
   /** CRM müraciətləri (köhnə cavabda yoxdur) — kartda "hesabda problem var", Kömək-də siyahı. */
   tickets?: SupportTicket[];
+  /** Bağlanan hesabların geri ödənişi (balansa qaytarılır) — kartı görünməyənlər yuxarıda siyahıda */
+  refunds?: CrmRefundEntry[];
 };
 
 // Kart qabığı navbar-ın çərçivə + bənövşəyi kölgəsidir (globals.css `honsell-glow-card`, 2026-11 —
@@ -805,6 +811,7 @@ function SubscriptionCard({
         </p>
       )}
       <CardIssueNotice kind={item.kind} problem={item.status === "EXPIRED" ? null : item.problem} tickets={tickets} />
+      <CrmRefundNotice refund={item.refund} />
       <div className="flex items-start gap-3">
         <SubBrandIcon brand={brand} />
         <div className="min-w-0 flex-1">
@@ -1520,6 +1527,8 @@ export default function AbunelikClient({
       {error && <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:bg-rose-500/10 dark:text-rose-200">{error}</p>}
 
       {isProfile && <SubscriptionSummary entries={summaryEntries} />}
+      {/* Kartı siyahıda olmayan (hesab bağlanıb deaktiv edilib) geri ödənişlər — kartlı olanlar kartın üstündədir */}
+      {isProfile && data && <CrmRefundsList refunds={(data.refunds ?? []).filter((r) => !data.items.some((i) => i.ref === r.ref))} />}
 
       {loading && !data ? (
         <>

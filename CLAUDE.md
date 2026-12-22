@@ -1356,6 +1356,16 @@ daxil olmuş istifadəçini profilə yönləndirir. Giriş səhifəsində "Whats
   xidmət haqqını (xidmət verilmədi; haqq ödənişin metadata-sından, köhnələrdə 0; round-up onsuz da cüzdandadır) bir
   dəfə yazır; kart geri ödənişi Epoint kabinetindən. Qaytarma tək yerdədir: `refundCrmRenewalToWallet`
   ([lib/crmRenewalRefund.ts](lib/crmRenewalRefund.ts)).
+- **Bağlanan hesabların geri ödənişi → balans** (2026-12-22, sahibin qərarı: pul HƏMİŞƏ sayt balansına): CRM
+  "Geri ödənişlər"-də işçi «Balansa qaytar» basanda `POST /api/partner/refund-credits` (`action: credit | reverse`,
+  [lib/crmRefundCredit.ts](lib/crmRefundCredit.ts), saf yoxlama `crmRefundCreditRules.ts`, test `npm run test:crmrefund`).
+  `CrmRefundCredit.externalRef` (`crm-refund:<CRM abunəlik id>`) üzrə bir dəfə — advisory lock + unikal açar, təkrar sorğu
+  ikinci dəfə yazmır; nömrənin hesabı yoxdursa `ensureCrmAccounts` yaradır. Yazma = `walletBalance` + `Transaction` DEPOSIT
+  (`metadata.kind: CRM_ACCOUNT_REFUND`). Geri alma yalnız balans çatırsa (şərtli `updateMany`) — müştəri xərcləyibsə 409
+  `INSUFFICIENT`, mənfi balans YOX; sonra yenidən yazmaq olar (REVERSED → CREDITED). Müştəri görür: kartda
+  [CrmRefundNotice](components/abunelik/CrmRefundNotice.tsx) (CRM `item.refund`: `pending` təxmini / `credited`), kartı
+  olmayan (hesab deaktiv) geri ödənişlər Abunəliklərim-in yuxarısında (`refunds` — `/api/abunelik/subscriptions`), Balans
+  səhifəsində "Geri ödənişlər" siyahısı. Tarix `fmtAzDate` ilə — `toLocaleDateString("az-AZ")` brauzerdə "M12 22" verir.
 - **"Balansdan ödə"** (2026-12): "Uzat" bölməsində iki düymə — balans çatırsa əsas yol balansdır (bank səhifəsi yoxdur,
   5 ₼ minimumu yoxdur), çatmırsa düymə söndürülür + "daha X ₼ lazımdır — balansı artır". Pul bank səhifəsiz dərhal
   tutulduğu üçün **təsdiq addımı** var ("Balansından X ₼ tutulacaq… Təsdiqlə və ödə"). `POST /api/abunelik/renew`

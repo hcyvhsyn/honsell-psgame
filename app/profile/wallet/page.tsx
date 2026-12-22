@@ -5,6 +5,8 @@ import { formatHonsellGiftCardCode } from "@/lib/honsellGiftCard";
 import WalletDepositForm from "@/components/WalletDepositForm";
 import RedeemHonsellGiftCardForm from "./RedeemHonsellGiftCardForm";
 import ProfilePageHeader from "@/components/profile/ProfilePageHeader";
+import { listUserRefundCredits } from "@/lib/crmRefundCredit";
+import { fmtAzDate } from "@/lib/savedCards/shared";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +19,7 @@ export default async function ProfileWalletPage() {
   const user = await getCurrentUser();
   if (!user) return null;
 
-  const [commissionLifetimeCents, recentRedeemed] = await Promise.all([
+  const [commissionLifetimeCents, recentRedeemed, refundCredits] = await Promise.all([
     prisma.transaction
       .aggregate({
         where: { beneficiaryId: user.id, type: "COMMISSION" },
@@ -31,6 +33,8 @@ export default async function ProfileWalletPage() {
         take: 5,
       })
       .catch(() => []),
+    // Bağlanan hesabların geri ödənişi (CRM → balans) — cədvəl hələ yoxdursa (miqrasiyadan əvvəl) boş
+    listUserRefundCredits(user.id).catch(() => []),
   ]);
 
   const balances = [
@@ -92,6 +96,26 @@ export default async function ProfileWalletPage() {
           </div>
         ))}
       </div>
+
+      {refundCredits.length > 0 && (
+        <section className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 dark:border-emerald-900/50 dark:bg-emerald-950/20">
+          <h2 className="text-sm font-bold text-zinc-900 dark:text-white">Geri ödənişlər</h2>
+          <p className="mt-0.5 text-xs text-zinc-500">Bağlanan hesabların istifadə etmədiyin müddəti — balansına qaytarılıb.</p>
+          <ul className="mt-3 divide-y divide-emerald-200/70 dark:divide-emerald-900/40">
+            {refundCredits.map((r) => (
+              <li key={r.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+                <span className="min-w-0">
+                  <span className="block truncate font-medium text-zinc-900 dark:text-white">{r.label || "Geri ödəniş"}</span>
+                  <span className="text-xs text-zinc-500">
+                    {fmtAzDate(new Date(r.updatedAt.getTime() + 4 * 3600_000).toISOString())}
+                  </span>
+                </span>
+                <span className="shrink-0 font-bold tabular-nums text-emerald-700 dark:text-emerald-300">+{(r.amountAznCents / 100).toFixed(2)} ₼</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <WalletDepositForm authed />
 

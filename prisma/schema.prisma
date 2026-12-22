@@ -182,6 +182,7 @@ model User {
   bonusGrants      BonusGrant[]      @relation("UserBonusGrants")
   // /abunelik — CRM abunəliklərinin saytdan yenilənməsi
   crmRenewalOrders CrmRenewalOrder[]
+  crmRefundCredits CrmRefundCredit[]
   crmAutoRenews    CrmAutoRenew[]
   savedCards       SavedCard[]
   // Profil → Abunəliklərim-dən yazdığı rəylər (Testimonial.userId)
@@ -3528,6 +3529,28 @@ model PhoneOtp {
 /// /abunelik: CRM abunəliyinin saytda kartla ödənilmiş yeniləməsi (lib/crmRenewals.ts).
 /// Ödəniş özü `Transaction` (CHECKOUT_PAYMENT, metadata.flow = "crm-renewal") sətridir;
 /// bu cədvəl CRM-ə ötürmə və nəticə vəziyyətini saxlayır. externalRef = "store:renewal:<paymentTransactionId>".
+/// CRM "Geri ödənişlər" (bağlanan Netflix hesabları): müştərinin balansına yazılan geri ödəniş. `externalRef` üzrə bir sətir —
+/// CRM eyni sorğunu təkrar göndərsə ikinci dəfə yazılmır. CRM "geri al" edəndə REVERSED (balansda pul varsa çıxılır);
+/// sonra yenidən "qaytar" edilsə eyni sətir yenidən CREDITED olur (lib/crmRefundCredit.ts).
+model CrmRefundCredit {
+  id                   String    @id @default(cuid())
+  externalRef          String    @unique
+  userId               String
+  user                 User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  amountAznCents       Int
+  /// CREDITED | REVERSED
+  status               String    @default("CREDITED")
+  /// Müştəriyə görünən izah: "Netflix Evimdə — hesab problemi"
+  label                String?
+  creditTransactionId  String?
+  reverseTransactionId String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  reversedAt           DateTime?
+
+  @@index([userId])
+}
+
 model CrmRenewalOrder {
   id                   String    @id @default(cuid())
   paymentTransactionId String    @unique
