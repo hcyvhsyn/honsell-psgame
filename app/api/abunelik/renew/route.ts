@@ -10,6 +10,9 @@ import { EPOINT_CART_PAYMENT_TYPE } from "@/lib/epointCartCheckout";
 import { createEpointCheckout, getEpointConfig } from "@/lib/epoint";
 import { renewalCharge } from "@/lib/abunelik/charge";
 import { chargeWalletForCrmRenewal } from "@/lib/abunelik/walletRenewal";
+import { walletRenewalCharge } from "@/lib/abunelik/autoRenewShared";
+import { splitTopUp } from "@/lib/splitPayment";
+import { createSplitTopUp } from "@/lib/splitTopUp";
 import { fmtManat } from "@/lib/format";
 import { consumeRateLimit } from "@/lib/rateLimit";
 
@@ -45,6 +48,8 @@ const QUOTE_ERRORS: Record<string, string> = {
  *     cüzdana yazılır (səbət qaydası).
  *   wallet — balansdan dərhal: CRM qiyməti + 3% (`walletRenewalCharge`, minimum yoxdur), avtomatik uzatma ilə eyni
  *     nüvə (`chargeWalletForCrmRenewal`), sonra CRM-ə göndərilir; CRM uzatmasa pul balansa özü qayıdır.
+ *   split — balansda pul var, amma çatmır (2026-12-23): kartla YALNIZ çatmayan hissə balansa yüklənir (min 5 ₼), ödəniş
+ *     uğurlu olan kimi uzatma balansdan (`wallet` ilə eyni nüvə, lib/splitTopUp.ts). Qayıdış `?odenis=ugurlu&d=<deposit>`.
  */
 export async function POST(req: Request) {
   if (!isAbunelikEnabled()) return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -59,7 +64,7 @@ export async function POST(req: Request) {
   const body = (await req.json().catch(() => null)) as
     | { ref?: string; months?: number; expectedPriceAzn?: number; payWith?: string }
     | null;
-  const payWith = body?.payWith === "wallet" ? "wallet" : "card";
+  const payWith = body?.payWith === "wallet" ? "wallet" : body?.payWith === "split" ? "split" : "card";
   const ref = String(body?.ref ?? "").trim();
   const months = Math.floor(Number(body?.months));
   if (!/^(slot|fam|si|ni|ps):[\w-]+$/.test(ref) || !Number.isFinite(months) || months < 1 || months > 24) {
@@ -93,6 +98,31 @@ export async function POST(req: Request) {
   }
 
   if (payWith === "wallet") return payFromWallet({ userId: user.id, phone: phone.e164, ref, quote });
+
+  if (payWith === "split") {
+    const fresh = await prisma.user.findUnique({ where: { id: user.id }, select: { walletBalance: true } });
+    const payable = walletRenewalCharge(quote.priceAzn).chargeCents;
+    const split = splitTopUp(payable, fresh?.walletBalance ?? 0);
+    if (!split) {
+      return NextResponse.json(
+        { error: "Balansın dəyişib — səhifəni yenilə.", code: "SPLIT_NOT_NEEDED", balanceCents: fresh?.walletBalance ?? 0 },
+        { status: 409 },
+      );
+    }
+    const r = await createSplitTopUp({
+      userId: user.id,
+      topUpCents: split.topUpCents,
+      payableCents: payable,
+      fromBalanceCents: split.fromBalanceCents,
+      purpose: { kind: "crm-renewal", ref, months: quote.months, expectedPriceAzn: quote.priceAzn, phoneE164: phone.e164, title: quote.title },
+      origin: requestOrigin(req),
+      successPath: "/profile/abunelikler?odenis=ugurlu&d={id}",
+      errorPath: "/profile/abunelikler?odenis=xeta&d={id}",
+      description: `Honsell balans: ${quote.title} — ${quote.months} ay uzatması üçün`,
+    });
+    if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
+    return NextResponse.json({ ok: true, depositId: r.depositId, redirectUrl: r.redirectUrl, split });
+  }
 
   const config = getEpointConfig();
   if (!config && !epointMock()) {

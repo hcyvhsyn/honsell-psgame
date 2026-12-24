@@ -11,6 +11,7 @@ import {
 import { EPOINT_CART_PAYMENT_TYPE } from "@/lib/epointCartCheckout";
 import { finalizeEpointCheckoutPayment } from "@/lib/epointCheckoutDispatch";
 import { applyCardRegistrationResult } from "@/lib/savedCards/server";
+import { kickDepositPurpose } from "@/lib/splitTopUp";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -177,6 +178,8 @@ async function applyResult(payload: ResultPayload) {
     });
 
     if (!updated) return { orderId, updated: false, reason: "ALREADY_PROCESSED" };
+    // Balans + kart: çatmayan hissə yükləndi → abunəlik uzatması balansdan (fonda, lib/splitTopUp.ts)
+    kickDepositPurpose(tx.id, tx.metadata);
   } else {
     const result = await prisma.transaction.updateMany({
       where: { id: tx.id, status: "PENDING" },

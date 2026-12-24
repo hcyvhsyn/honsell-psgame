@@ -332,6 +332,7 @@ yazanda da əlavə et:
 | PS Plus / EA Play cüzdandan avto-yeniləmə | [cron/subscriptions](app/api/cron/subscriptions/route.ts) (xatırlatma/“balans çatmır” da qiymət+haqq ilə) |
 | Birbaşa alış (`/api/services/checkout`, `/api/games/[id]/purchase`) — UI çağırmır | route-ların özündə |
 | Qutu açılışı (cüzdan) | `openLootBox` ([lib/lootBoxes.ts](lib/lootBoxes.ts)) |
+| Balans + kart (çatmayan hissə) — səbət və Abunəliklərim | kart hissəsi haqqsız balans artırmadır, haqq balansdan ödənişdə tutulur (aşağıda "Balans + kart") |
 
 **Yalnız cüzdan ARTIRMA haqqsızdır** — haqq pul xərclənəndə tutulur, iki dəfə tutulmasın. Cüzdan/referal ödənişi
 haqqdan azad olsaydı müştəri cüzdanı artırıb yayınardı. Balansdan tutulan yollarda ayrıca `SERVICE_FEE` Transaction
@@ -1376,6 +1377,19 @@ daxil olmuş istifadəçini profilə yönləndirir. Giriş səhifəsində "Whats
   `CrmRenewalOrder` WALLET → cavab yolunda `pushCrmRenewalToCrm` (kabinet/Family → dərhal "uzadıldı", Individual/PS →
   "emal olunur", kartdakı kimi izlənir). CRM uzatmasa pul balansa özü qayıdır (`autoRefundWalletOrder`). Ödənişdən
   sonra header balansı `refreshSession()` ([SessionProvider](components/SessionProvider.tsx)) ilə təzələnir.
+- **Balans + kart — kartla YALNIZ çatmayan hissə** (2026-12-23, sahibin istəyi; saf hesab [lib/splitPayment.ts](lib/splitPayment.ts)
+  `splitTopUp`, test `npm run test:splitpay`, server [lib/splitTopUp.ts](lib/splitTopUp.ts)): balansda pul var, amma çatmırsa
+  kart düyməsi "X ₼ kartla ödə + balansdan Y ₼" olur. Kartla çatmayan hissə müştərinin balansına YÜKLƏNİR (adi `DEPOSIT`,
+  haqqsız, `metadata.channel: "split"` + `purpose`), sonra ödəniş adi balans yolu ilə tamamlanır (qiymət + 3%) — CRM-ə
+  `paymentSource: WALLET` gedir (bank sətri yox, pul yüklənəndə gəlib), qarışıq uçot yoxdur. Kartın 5 ₼ minimumu: çatmayan hissə
+  azdırsa 5 ₼ tutulur, artığı balansda qalır (UI yazır). **Abunəlik uzatması** (`/api/abunelik/renew` `payWith: "split"`, qayıdış
+  `?odenis=ugurlu&d=<deposit>`) SERVERDƏ tamamlanır: `/result` / admin reconcile deposit SUCCESS-dən sonra `kickDepositPurpose` →
+  `runDepositPurpose` (deposit sətri `FOR UPDATE` + `purposeState` — bir dəfə; ödəniş başlayandan sonra başqa yolla uzadılıbsa,
+  qiymət dəyişibsə, `OPEN_RENEWAL` / balans çatmırsa uzatmır → pul balansda qalır). Brauzer `GET /api/wallet/topup-status?id=`
+  sorğulayır (o da yarımçıq qalmış məqsədi başladır — restart). **Səbət** (`POST /api/cart/split-topup` → `/cart?balans=<id>`)
+  brauzerdə tamamlanır: `CartView` deposit SUCCESS olan kimi `checkout("wallet")`-u özü çağırır (səbət localStorage-dadır;
+  `checkoutRef` — `checkout` erkən return-lərdən sonra təyin olunur). Alınmasa pul balansda qalır, müştəri balansdan ödəyir.
+  Taksit və Apple/Google Pay qismən ödəniş vermir (tam kart yolu kimi qalır).
 - **Balansdan avtomatik uzatma** (2026-11, PS Plus-dakı kimi): kartda "Balansdan avtomatik uzat" açarı + müddət →
   `POST /api/abunelik/auto-renew` (yalnız sübut olunmuş nömrənin, CRM-də uzatma seçimi olan abunəliyi; pul tutmur) →
   `CrmAutoRenew` (`userId + ref` unikal). Gündəlik `/api/cron/subscriptions` 4-cü addımı `runCrmAutoRenewals`

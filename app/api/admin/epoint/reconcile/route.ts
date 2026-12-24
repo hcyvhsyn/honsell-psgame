@@ -10,6 +10,7 @@ import {
 } from "@/lib/epoint";
 import { EPOINT_CART_PAYMENT_TYPE } from "@/lib/epointCartCheckout";
 import { finalizeEpointCheckoutPayment } from "@/lib/epointCheckoutDispatch";
+import { kickDepositPurpose } from "@/lib/splitTopUp";
 
 export const runtime = "nodejs";
 
@@ -144,6 +145,7 @@ export async function POST(req: Request) {
       });
       return true;
     });
+    if (updated) kickDepositPurpose(tx.id, tx.metadata);
     return NextResponse.json({
       ok: updated,
       status: newStatus,

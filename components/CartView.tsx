@@ -24,6 +24,7 @@ import { useCart, type CartItem } from "@/lib/cart";
 import { attributionPayload, trackEvent } from "@/lib/track";
 import { MIN_ORDER_AZN, minOrderBaseCents, minOrderMessage, minOrderProgress } from "@/lib/cartLimits";
 import { CART_SERVICE_FEE_PCT, cartServiceFeeCents } from "@/lib/cartServiceFee";
+import { splitTopUp } from "@/lib/splitPayment";
 import CouponCodeBox, {
   validateCoupon,
   type AppliedCoupon,
@@ -60,7 +61,8 @@ const SUPPORT_WHATSAPP_MSISDN = "994702560509";
 const EPOINT_WIDGET_ENABLED =
   process.env.NEXT_PUBLIC_EPOINT_WIDGET_ENABLED === "1";
 
-type PaymentMethod = "wallet" | "epoint" | "epoint-widget" | "epoint-installment";
+/** split — balansda pul var, amma çatmır: kartla yalnız çatmayan hissə balansa yüklənir, sonra balansdan (lib/splitPayment.ts) */
+type PaymentMethod = "wallet" | "epoint" | "epoint-widget" | "epoint-installment" | "split";
 
 export type PsnOption = {
   id: string;
@@ -295,6 +297,71 @@ export default function CartView({
     }
   }, [items, bundleMemberEdit]);
 
+  // Balans + kart: bank səhifəsindən qayıdış (/cart?balans=<deposit>) — çatmayan hissə balansa yüklənəndən sonra
+  // ödəniş balansdan avtomatik tamamlanır. `checkout` erkən return-lərdən sonra təyin olunur — ref ilə çağırılır.
+  const checkoutRef = useRef<((m: PaymentMethod, b?: "apple" | "google", t?: boolean) => Promise<void>) | null>(null);
+  const [splitReturn, setSplitReturn] = useState<{ id: string; failed?: boolean } | null>(null);
+  useEffect(() => {
+    if (typeof window === "undefined" || window.location.pathname !== "/cart") return;
+    const sp = new URLSearchParams(window.location.search);
+    const ok = sp.get("balans");
+    const bad = sp.get("balans_xeta");
+    if (ok) setSplitReturn({ id: ok });
+    else if (bad) setSplitReturn({ id: bad, failed: true });
+    if (ok || bad) window.history.replaceState(null, "", window.location.pathname);
+  }, []);
+  useEffect(() => {
+    if (!splitReturn || !hydrated) return;
+    if (splitReturn.failed) {
+      setMessage({ kind: "error", text: "Kartdan ödəniş alınmadı — balansına toxunulmayıb. Yenidən cəhd et." });
+      setSplitReturn(null);
+      return;
+    }
+    const doneKey = `honsell:split-cart:${splitReturn.id}`;
+    if (window.sessionStorage.getItem(doneKey)) {
+      setSplitReturn(null);
+      return;
+    }
+    setMessage({ kind: "ok", text: "Kart ödənişi yoxlanılır…" });
+    let n = 0;
+    let stopped = false;
+    const iv = setInterval(async () => {
+      n += 1;
+      const r = await fetch(`/api/wallet/topup-status?id=${encodeURIComponent(splitReturn.id)}`, { cache: "no-store" }).catch(() => null);
+      const st = r && r.ok ? await r.json().catch(() => null) : null;
+      if (stopped) return;
+      if (st?.status === "SUCCESS") {
+        stopped = true;
+        clearInterval(iv);
+        window.sessionStorage.setItem(doneKey, "1");
+        setSplitReturn(null);
+        const amount = typeof st.amountCents === "number" ? `${(st.amountCents / 100).toFixed(2)} ₼` : "";
+        if (items.length === 0 || !checkoutRef.current) {
+          setMessage({ kind: "ok", text: `Kartla ödənən ${amount} balansına yazıldı.` });
+          return;
+        }
+        setMessage({ kind: "ok", text: `Kartla ödənən ${amount} balansına yazıldı — sifariş balansdan tamamlanır…` });
+        await checkoutRef.current("wallet", "google", true);
+      } else if (st?.status === "FAILED" || n >= 48) {
+        stopped = true;
+        clearInterval(iv);
+        setSplitReturn(null);
+        setMessage({
+          kind: "error",
+          text:
+            st?.status === "FAILED"
+              ? "Kartdan ödəniş alınmadı — balansına toxunulmayıb. Yenidən cəhd et."
+              : "Kart ödənişinin nəticəsi hələ gəlməyib. Bir az sonra Balans səhifəsinə bax — pul yazılıbsa balansdan ödə.",
+        });
+      }
+    }, 2500);
+    return () => {
+      stopped = true;
+      clearInterval(iv);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [splitReturn, hydrated]);
+
   const openBundleMemberEdit = useCallback((itemId: string, serviceProductId: string) => {
     setBundleMemberEdit((prev) => ({
       itemId,
@@ -485,6 +552,8 @@ export default function CartView({
   }
 
   const insufficientWallet = isAuthed && Math.round(walletBalanceAzn * 100) < payTotalCents;
+  // Balansda pul var, amma çatmır → kartla YALNIZ çatmayan hissə (qalanı balansdan)
+  const split = isAuthed ? splitTopUp(payTotalCents, Math.round(walletBalanceAzn * 100)) : null;
 
   // Minimum sifariş — yalnız PlayStation hissəsi, KUPONDAN ƏVVƏL (server
   // `checkout/route.ts` eyni rəqəmi yoxlayır, lib/cartLimits.ts). Yalnız abunəlik
@@ -504,6 +573,8 @@ export default function CartView({
     return "";
   }
 
+  // Bura yalnız dolu səbətin render-i çatır — `checkout`-un istifadə etdiyi dəyərlər artıq hazırdır
+  checkoutRef.current = checkout;
   async function checkout(
     paymentMethod: PaymentMethod,
     widgetBrand: "apple" | "google" = "google",
@@ -611,6 +682,20 @@ export default function CartView({
     setBusy(true);
     setMessage(null);
     try {
+      if (paymentMethod === "split") {
+        const sr = await fetch("/api/cart/split-topup", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ payableCents: payTotalCents }),
+        });
+        const sd = await sr.json().catch(() => null);
+        if (sr.ok && typeof sd?.redirectUrl === "string") {
+          window.location.href = sd.redirectUrl;
+          return;
+        }
+        setMessage({ kind: "error", text: sd?.error || "Ödəniş başlamadı. Yenidən cəhd et." });
+        return;
+      }
       const res = await fetch("/api/cart/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1014,7 +1099,23 @@ export default function CartView({
             </div>
           ) : (
             <div className="space-y-2.5">
-              {insufficientWallet ? (
+              {insufficientWallet && split ? (
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => checkout("split")}
+                    disabled={busy}
+                    className="flex w-full flex-col items-center justify-center rounded-xl bg-indigo-500 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-400 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <span>{busy ? "İşlənir..." : `Kartla ${(split.topUpCents / 100).toFixed(2)} ₼ ödə`}</span>
+                    <span className="text-[11px] font-medium opacity-80">+ balansdan {(split.fromBalanceCents / 100).toFixed(2)} ₼</span>
+                  </button>
+                  <p className="mt-1.5 text-center text-[11px] text-zinc-400">
+                    Balansındakı pul çıxılır — kartla yalnız çatmayan hissəni ödəyirsən.
+                    {split.leftoverCents > 0 && ` Kartla minimum 5 ₼ olduğu üçün ${(split.leftoverCents / 100).toFixed(2)} ₼ balansında qalacaq.`}
+                  </p>
+                </div>
+              ) : insufficientWallet ? (
                 <Link
                   href="/profile/wallet"
                   onClick={onNavigate}
@@ -1042,7 +1143,7 @@ export default function CartView({
                 disabled={busy}
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-3 text-sm font-semibold text-white transition hover:bg-emerald-400 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {busy ? "İşlənir..." : "Kartla ödə"}
+                {busy ? "İşlənir..." : split ? "Hamısını kartla ödə" : "Kartla ödə"}
               </button>
 
               <InstallmentPicker
