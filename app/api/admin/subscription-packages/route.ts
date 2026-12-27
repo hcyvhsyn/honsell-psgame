@@ -6,8 +6,8 @@ import { LANDING_SERVICE_TYPES, LANDING_SERVICE_ORDER } from "@/lib/landingServi
 
 export const runtime = "nodejs";
 
-// Ana səhifədəki "Abunəlik paketləri" vitrinində iştirak edən servis
-// məhsullarını idarə edir: vitrindən gizlət/göstər və ya tamamilə sil.
+// Abunəlik paketlərinin siyahısı və silinməsi. Ana səhifə bütün aktiv paketləri göstərir —
+// paketi oradan çıxarmaq üçün öz bölməsində satışdan çıxarmaq lazımdır.
 
 export async function GET() {
   const admin = await requireAdmin();
@@ -48,34 +48,6 @@ export async function POST(req: Request) {
   }
 
   try {
-    if (action === "TOGGLE_LANDING") {
-      const hidden = Boolean(body.hidden);
-
-      const product = await prisma.serviceProduct.findUnique({
-        where: { id },
-        select: { type: true, metadata: true },
-      });
-      if (!product) {
-        return NextResponse.json({ error: "Məhsul tapılmadı" }, { status: 404 });
-      }
-      if (!LANDING_SERVICE_TYPES.includes(product.type as (typeof LANDING_SERVICE_TYPES)[number])) {
-        return NextResponse.json({ error: "Bu məhsul vitrin tipinə aid deyil" }, { status: 400 });
-      }
-
-      const meta =
-        product.metadata && typeof product.metadata === "object" && !Array.isArray(product.metadata)
-          ? (product.metadata as Record<string, unknown>)
-          : {};
-
-      await prisma.serviceProduct.update({
-        where: { id },
-        data: { metadata: { ...meta, hideFromLanding: hidden } },
-      });
-
-      revalidateServices();
-      return NextResponse.json({ ok: true, hidden });
-    }
-
     if (action === "DELETE_PRODUCT") {
       try {
         await prisma.serviceProduct.delete({ where: { id } });
@@ -84,7 +56,7 @@ export async function POST(req: Request) {
         return NextResponse.json(
           {
             error:
-              "Bu məhsul sifariş və ya abunəliklərlə bağlı olduğu üçün silinə bilmir. Onun əvəzinə vitrindən gizlədin.",
+              "Bu məhsul sifariş və ya abunəliklərlə bağlı olduğu üçün silinə bilmir. Əvəzinə onu öz bölməsində satışdan çıxar (deaktiv et).",
           },
           { status: 409 },
         );

@@ -1,13 +1,14 @@
 /**
- * Ana səhifə Netflix/Spotify vitrini (lib/homeSubscriptionShowcase.ts) testləri.
+ * Netflix/Spotify plan qaydaları (lib/homeSubscriptionShowcase.ts) testləri.
  * Səhv olsa ya paket ana səhifədə görünmür, ya da kart başqa paketi seçili açır.
  *
  * İşə salmaq: npm run test:homeshowcase
  */
 import assert from "node:assert/strict";
 import {
-  buildHomeSubscriptionShowcase,
+  buildNetflixShowcase,
   buildShowcaseOffers,
+  buildSpotifyShowcase,
   isShowcaseSpotifyProduct,
 } from "@/lib/homeSubscriptionShowcase";
 
@@ -34,7 +35,7 @@ const products = [
   netflix("NETFLIX_YANIMDA", 1, 8),
   netflix("NETFLIX_YANIMDA", 3, 22),
   netflix("NETFLIX_YANIMDA", 1, 14, { seats: 2 }),
-  // Prod-dakı kimi köhnə matris bayrağı — vitrin onu nəzərə ALMAMALIDIR.
+  // Prod-dakı köhnə "ana səhifədə gizlət" bayrağı — nəzərə ALINMAMALIDIR.
   netflix("NETFLIX_EVIMD_VIP", 1, 15, { hideFromLanding: true }),
   netflix("NETFLIX", 1, 5), // köhnə kod satılmır
   netflix("HBO_MAX", 1, 9), // başqa xidmət
@@ -45,10 +46,9 @@ const products = [
   { id: "sp-x", type: "PLATFORM", priceAznCents: 500, metadata: { musicBrand: "SPOTIFY" } }, // planTier yoxdur
 ];
 
-const [nf, sp, ...rest] = buildHomeSubscriptionShowcase(products, {
-  netflix: { guideVideoUrl: "https://youtu.be/dQw4w9WgXcQ" },
-});
-assert.equal(rest.length, 0);
+const nf = buildNetflixShowcase(products, { guideVideoUrl: "https://youtu.be/dQw4w9WgXcQ" });
+const sp = buildSpotifyShowcase(products);
+assert.ok(nf && sp);
 assert.equal(nf.key, "netflix");
 assert.equal(sp.key, "spotify");
 
@@ -57,35 +57,28 @@ assert.deepEqual(
   nf.groups.map((g) => [g.key, g.rows.map((r) => r.title)]),
   [
     ["hesab", ["Basic", "Premium"]],
-    ["otaq", ["Yanımda", "Yanımda · 2 nəfər", "Evimdə VIP"]],
+    ["otaq", ["Yanımda", "Yanımda", "Evimdə VIP"]],
   ],
 );
-assert.equal(nf.offerCount, 2 + 1 + 3 + 1 + 1);
+assert.equal(nf.groups.flatMap((g) => g.rows.flatMap((r) => r.offers)).length, 2 + 1 + 3 + 1 + 1);
 
 const basic = nf.groups[0].rows[0];
 assert.deepEqual(basic.offers.map((o) => o.months), [1, 2]);
 assert.match(basic.offers[0].href, /^\/streaming\/netflix-hesab\?mehsul=nf-1$/);
 
-// Otaq: müddətlər sıralanır, qənaət 1 aylığa nisbətən, link paket + mehsul daşıyır.
+// Otaq: müddətlər sıralanır, link paket + mehsul daşıyır.
 const yanimda = nf.groups[1].rows[0];
 assert.deepEqual(yanimda.offers.map((o) => o.months), [1, 3, 12]);
-assert.deepEqual(yanimda.offers.map((o) => o.savingPct), [0, 8, 25]);
-assert.deepEqual(yanimda.offers.map((o) => o.best), [false, false, true]);
-assert.equal(yanimda.offers[2].perMonthAzn, 6);
 assert.match(yanimda.offers[0].href, /^\/streaming\/netflix\?secim=kabinet&paket=yanimda&mehsul=nf-\d+$/);
 assert.equal(nf.groups[1].rows[2].offers[0].href.includes("paket=evimdevip"), true);
-// Başlıqdakı "ayda X ₼-dan" — ən ucuz aylıq (Yanımda 12 ay = 6 ₼).
-assert.equal(nf.fromPerMonthAzn, 6);
 
-// Spotify: planTier-siz paket vitrinə düşmür (matrisdə qalır), köhnə qiymət ötürülür.
-assert.deepEqual(sp.groups[0].rows.map((r) => [r.title, r.caption]), [
-  ["Individual", "1 hesab"],
-  ["Family", "5 hesab"],
+// Spotify: planTier-siz paketin kartı olmur; Family 5 hesabdır.
+assert.deepEqual(sp.groups[0].rows.map((r) => [r.title, r.accounts]), [
+  ["Individual", 1],
+  ["Family", 5],
 ]);
 const individual = sp.groups[0].rows[0].offers;
 assert.deepEqual(individual.map((o) => o.months), [1, 3]);
-assert.equal(individual[1].originalAzn, 18);
-assert.equal(individual[0].originalAzn, null);
 assert.match(individual[0].href, /^\/music\/spotify-premium\?mehsul=sp-\d+$/);
 assert.equal(isShowcaseSpotifyProduct("PLATFORM", { musicBrand: "SPOTIFY" }), false);
 assert.equal(isShowcaseSpotifyProduct("PLATFORM", { musicBrand: "SPOTIFY_PREMIUM", planTier: "FAMILY" }), true);
@@ -106,15 +99,15 @@ assert.deepEqual(
 assert.equal(nf.guide.groups[0].plans[0].points.length, 3);
 assert.ok(nf.guide.groups[1].plans[0].points.some((p) => p.tone === "bad")); // Yanımda: TV yox
 // Link yoxdur / yanlışdır → video yox, müqayisə qalır.
-assert.equal(buildHomeSubscriptionShowcase(products)[0].guide?.videoId, null);
+assert.equal(buildNetflixShowcase(products)?.guide?.videoId, null);
 assert.equal(
-  buildHomeSubscriptionShowcase(products, { netflix: { guideVideoUrl: "https://example.com/x" } })[0].guide?.videoId,
+  buildNetflixShowcase(products, { guideVideoUrl: "https://example.com/x" })?.guide?.videoId,
   null,
 );
 assert.equal(isShowcaseSpotifyProduct("PLATFORM", { musicBrand: "spotify", planTier: "duo" }), true);
 assert.equal(isShowcaseSpotifyProduct("STREAMING", { musicBrand: "SPOTIFY", planTier: "DUO" }), false);
 
-// Eyni müddətə iki paket — ucuzu; müddətsiz paket atılır; tək kart "Ən sərfəli" olmur.
+// Eyni müddətə iki paket — ucuzu; müddətsiz paket atılır.
 const dup = buildShowcaseOffers(
   [
     { id: "a", type: "STREAMING", priceAznCents: 900, metadata: { durationMonths: 1 } },
@@ -123,31 +116,10 @@ const dup = buildShowcaseOffers(
   ],
   (p) => p.id,
 );
-assert.deepEqual(dup.map((o) => [o.id, o.best]), [["b", false]]);
-
-// Kart qapağı (visual): hesab planı keyfiyyət + ekran, otaq cihaz + nəfər, Spotify hesab sayı.
-const premium = nf.groups[0].rows[1].visual;
-assert.deepEqual([premium.badge, premium.headline, premium.count.n, premium.count.kind, premium.devices.length], [
-  "Öz hesabın",
-  "4K",
-  4,
-  "screens",
-  0,
-]);
-const tvOf = (row: (typeof nf.groups)[number]["rows"][number]) => row.visual.devices.find((d) => d.key === "tv")?.allowed;
-assert.equal(tvOf(nf.groups[1].rows[0]), false); // Yanımda: TV yox
-assert.equal(tvOf(nf.groups[1].rows[2]), true); // Evimdə VIP: TV var
-assert.deepEqual(nf.groups[1].rows[1].visual.count, { n: 2, label: "2 nəfər", kind: "people" });
-assert.deepEqual(
-  nf.groups.map((g) => g.hint.length > 0),
-  [true, true],
-);
-assert.deepEqual(sp.groups[0].rows.map((r) => [r.visual.headline, r.visual.count.n]), [
-  ["Individual", 1],
-  ["Family", 5],
-]);
+assert.deepEqual(dup.map((o) => o.id), ["b"]);
 
 // Heç bir paket yoxdursa brend göstərilmir.
-assert.deepEqual(buildHomeSubscriptionShowcase([]), []);
+assert.equal(buildNetflixShowcase([]), null);
+assert.equal(buildSpotifyShowcase([]), null);
 
 console.log("homeShowcase: OK");

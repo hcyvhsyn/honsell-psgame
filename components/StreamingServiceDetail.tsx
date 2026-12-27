@@ -3,33 +3,35 @@ import { notFound } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import SiteHeaderServer from "@/components/SiteHeaderServer";
+import PackagePicker from "@/components/PackagePicker";
 import StreamingPlanPicker from "@/components/StreamingPlanPicker";
 import PlatformsPublicSection from "@/components/PlatformsPublicSection";
-import PlatformGuidesSection from "@/components/PlatformGuidesSection";
-import NewsSection from "@/components/NewsSection";
 import StreamingVariantLanding, {
   type LandingVariant,
 } from "@/components/StreamingVariantLanding";
 import NetflixCabinetPicker, { type NetflixCabinetTier } from "@/components/NetflixCabinetPicker";
-import StreamingGroupChooser, {
-  type StreamingGroupChoicePricing,
-} from "@/components/StreamingGroupChooser";
+import StreamingGroupChooser from "@/components/StreamingGroupChooser";
 import { getServiceVariantConfig } from "@/lib/streamingVariants";
 import { getStreamingGroup } from "@/lib/streamingGroups";
 import {
-  getStreamingServiceBySlug,
+  streamingDeliveryMode,
   streamingUsesCustomerEmail,
   type StreamingServiceMeta,
 } from "@/lib/streamingCart";
 import { getDbStreamingSlug, getPublicStreamingSlug } from "@/lib/streamingPlatforms";
 import { loadDbStreamingTiers } from "@/lib/streamingDbGroups";
-import { ACCESS_MODE_META, accessModeFromSelection } from "@/lib/streamingAccess";
+import { ACCESS_MODE_META, accessModeFromSelection, type StreamingFeature } from "@/lib/streamingAccess";
+import { OWN_PLAN_NAME, streamingSkin } from "@/lib/homeGiftCards";
+import { toPickerPackages } from "@/lib/pickerPackages";
 import { isSellableServiceProduct } from "@/lib/storeScope";
 import { crmRenewalHintCents } from "@/lib/crmSubscriptionPrice";
 import type { StreamingGroupChoice } from "@/lib/streamingGroups";
 import { NETFLIX_GROUP_CODE } from "@/lib/streamingAccess";
 import { buildNetflixShowcase } from "@/lib/homeSubscriptionShowcase";
 import NetflixLanding from "@/components/NetflixLanding";
+
+/** Xidmətin öz (rejimsiz) paketlərinin `?paket=` açarı. */
+const OWN_PLAN_KEY = "standart";
 
 type Props = {
   svc: StreamingServiceMeta;
@@ -141,254 +143,119 @@ export default async function StreamingServiceDetail({
     imageUrl: g.imageUrl,
   }));
 
-  // ── Qrup (parent) seçim ekranı ──────────────────────────────────────────
-  // Bəzi xidmətlər (məs. Netflix) alt-paketlərə bölünmüş AYRICA platformalar
-  // kimi qurulub. Parent səhifə (/streaming/netflix) müqayisə ekranı göstərir,
-  // hər kart isə öz müstəqil platforma səhifəsinə yönləndirir.
+  // ── Netflix qrupu ───────────────────────────────────────────────────────
+  // `/streaming/netflix` alt-paketlərə bölünmüş ayrıca platformalardır (lib/streamingGroups.ts):
+  // seçim ekranı (NetflixLanding) → otaq (`?secim=kabinet`) və ya öz hesab (`/streaming/netflix-hesab`).
   const group = isMusic ? null : getStreamingGroup(svc.slug);
-  let groupLanding: LandingVariant[] = [];
-  let groupCommon = commonFeatures;
-  let groupChoicePricing: StreamingGroupChoicePricing[] = [];
   let cabinetTiers: NetflixCabinetTier[] = [];
   if (group) {
-    const groupSlugs = Array.from(
-      new Set([
-        ...group.children.map((c) => c.platformSlug),
-        ...(group.chooser ?? []).flatMap((c) => (c.platformSlug ? [c.platformSlug] : [])),
-      ]),
-    );
-    const dbGroupSlugs = Array.from(new Set(groupSlugs.map(getDbStreamingSlug)));
     const childRows = await prisma.streamingPlatform.findMany({
-      where: { slug: { in: dbGroupSlugs }, isActive: true },
+      where: { slug: { in: group.children.map((c) => getDbStreamingSlug(c.platformSlug)) }, isActive: true },
       select: { slug: true, code: true },
     });
     const codeBySlug = new Map(childRows.map((r) => [getPublicStreamingSlug(r.slug), r.code.toUpperCase()]));
-    groupCommon = getServiceVariantConfig(group.variantServiceCode)?.common ?? [];
     cabinetTiers = group.children.flatMap((child) => {
       const code = codeBySlug.get(child.platformSlug);
       return code ? [{ key: child.variantSlug, code, name: child.name, features: child.features }] : [];
     });
-
-    const productMeta = (p: (typeof products)[number]): Record<string, unknown> =>
-      (p.metadata as Record<string, unknown> | null) ?? {};
-    const productDurationMonths = (p: (typeof products)[number]): number | null => {
-      const months = Number(productMeta(p).durationMonths);
-      return Number.isFinite(months) && months > 0 ? months : null;
-    };
-    const productServiceCode = (p: (typeof products)[number]): string =>
-      String(productMeta(p).service ?? "").toUpperCase();
-    const fromPerMonthAzn = (rows: Array<(typeof products)[number]>): number | null => {
-      let best = Infinity;
-      for (const p of rows) {
-        const months = productDurationMonths(p);
-        if (!months) continue;
-        best = Math.min(best, p.priceAznCents / months / 100);
-      }
-      return Number.isFinite(best) ? best : null;
-    };
-    const productsForCode = (code: string | null | undefined) =>
-      code ? products.filter((p) => productServiceCode(p) === code.toUpperCase()) : [];
-
-    groupChoicePricing = (group.chooser ?? []).map((choice) => {
-      const href = choice.platformSlug
-        ? `/streaming/${choice.platformSlug}`
-        : `${detailHref}?secim=${choice.selection ?? ""}`;
-
-      if (choice.platformSlug) {
-        const code =
-          codeBySlug.get(choice.platformSlug) ??
-          getStreamingServiceBySlug(choice.platformSlug)?.code;
-        const targetProducts = productsForCode(code);
-        const targetConfig = code ? getServiceVariantConfig(code) : null;
-        const plans =
-          targetConfig?.variants.map((variant) => {
-            const variantProducts = targetProducts.filter(
-              (p) => String(productMeta(p).variantSlug ?? "").trim() === variant.slug,
-            );
-            return {
-              name: variant.name,
-              fromPerMonthAzn: fromPerMonthAzn(variantProducts),
-              href,
-              note: variant.features[0]?.text ?? null,
-            };
-          }) ?? [];
-
-        return {
-          accent: choice.accent,
-          fromPerMonthAzn: fromPerMonthAzn(targetProducts),
-          plans: plans.length
-            ? plans
-            : [
-                {
-                  name: choice.title,
-                  fromPerMonthAzn: fromPerMonthAzn(targetProducts),
-                  href,
-                  note: choice.subtitle,
-                },
-              ],
-        };
-      }
-
-      const childPlans = group.children.map((child) => {
-        const code = codeBySlug.get(child.platformSlug);
-        const childProducts = productsForCode(code);
-        return {
-          name: child.name,
-          fromPerMonthAzn: fromPerMonthAzn(childProducts),
-          href: `/streaming/${child.platformSlug}`,
-          note: child.features[0]?.text ?? null,
-        };
-      });
-
-      return {
-        accent: choice.accent,
-        fromPerMonthAzn: fromPerMonthAzn(
-          group.children.flatMap((child) => productsForCode(codeBySlug.get(child.platformSlug))),
-        ),
-        plans: childPlans,
-      };
-    });
-
-    groupLanding = group.children
-      .map((child): LandingVariant | null => {
-        const code = codeBySlug.get(child.platformSlug);
-        if (!code) return null; // platforma yoxdur/gizlidir → kartı göstərmə
-        const prods = products.filter(
-          (p) =>
-            String((p.metadata as Record<string, unknown> | null)?.service ?? "").toUpperCase() ===
-            code,
-        );
-        const fromPpm = prods.length
-          ? Math.min(
-              ...prods.map(
-                (p) =>
-                  p.priceAznCents /
-                  (Number((p.metadata as Record<string, unknown>)?.durationMonths) || 1),
-              ),
-            )
-          : null;
-        const imageUrl =
-          prods.find((p) => p.imageUrl)?.imageUrl ??
-          (typeof (prods[0]?.metadata as Record<string, unknown> | undefined)?.platformImageUrl ===
-          "string"
-            ? String((prods[0].metadata as Record<string, unknown>).platformImageUrl)
-            : null);
-        return {
-          slug: child.platformSlug,
-          name: child.name,
-          fromPerMonthAzn: fromPpm != null ? fromPpm / 100 : null,
-          features: child.features,
-          href: `/streaming/${child.platformSlug}`,
-          imageUrl,
-        };
-      })
-      .filter((x): x is LandingVariant => x !== null);
   }
-  // ── Admin-dən qurulan qrup (Şəxsi / Paylaşımlı planlar — lib/streamingAccess.ts) ──
-  // Netflix kodda qurulub (yuxarıdakı `group`); qalan xidmətlərin planları DB-dədir. Plan varsa
-  // üst xidmətin öz (rejimsiz) paketləri göstərilmir — alış planlar üzərindən gedir.
-  const dbTiers = !isMusic && !group && !svc.parentCode ? await loadDbStreamingTiers(svc) : [];
-  const dbTierByCode = new Map(dbTiers.map((t) => [t.code, t]));
-  const productCode = (p: (typeof products)[number]) =>
-    String((p.metadata as Record<string, unknown> | null)?.service ?? "").toUpperCase();
-  const dbProducts = dbTiers.length
-    ? products.filter((p) => dbTierByCode.has(productCode(p)) && isSellableServiceProduct(p))
-    : [];
-  const dbModeTiers = (mode: "PERSONAL" | "SHARED") =>
-    dbTiers.filter((t) => t.mode === mode && dbProducts.some((p) => productCode(p) === t.code));
-  const dbPersonalTiers = dbModeTiers("PERSONAL");
-  const dbSharedTiers = dbModeTiers("SHARED");
-  const dbRequested = accessModeFromSelection(groupSelection);
-  const dbView: "CHOOSER" | "PERSONAL" | "SHARED" | "EMPTY" | null = dbTiers.length === 0
+
+  // ── Netflix-dən başqa streaming xidmətləri (HBO Max, Prime Video, Gain…) ──────────────────────
+  // Satılan paketlər planlara yığılır: xidmətin ÖZ (rejimsiz) paketləri + admin/CRM-dən əlavə olunan planlar
+  // (Şəxsi / Paylaşımlı — lib/streamingAccess.ts). ⚠️ Yalnız satılan paketi olan plan sayılır: 2026-12-də CRM
+  // "Yeni paket"dən yaranan, hələ qiymətsiz "Reklamlı" planı HBO Max-ın aktiv paketlərini gizlədirdi və səhifə
+  // "aktiv plan yoxdur" yazırdı, ana səhifə isə onları satırdı.
+  const usesPlans = !isMusic && !group && !svc.parentCode && !variantConfig;
+  const dbTiers = usesPlans ? await loadDbStreamingTiers(svc) : [];
+  const productMetaOf = (p: (typeof products)[number]) => (p.metadata as Record<string, unknown> | null) ?? {};
+  const soldFor = (code: string) =>
+    products.filter((p) => String(productMetaOf(p).service ?? "").toUpperCase() === code && isSellableServiceProduct(p));
+  type ServicePlan = {
+    key: string;
+    name: string;
+    mode: "PERSONAL" | "SHARED";
+    features: StreamingFeature[];
+    rank: number;
+    products: typeof products;
+  };
+  const tierPlans: ServicePlan[] = dbTiers
+    .map((t) => ({ key: t.key, name: t.name, mode: t.mode, features: t.features, rank: t.rank, products: soldFor(t.code) }))
+    .filter((t) => t.products.length > 0);
+  const ownSold = usesPlans ? soldFor(svc.code.toUpperCase()) : [];
+  const ownPlan = (mode: "PERSONAL" | "SHARED"): ServicePlan[] => {
+    const own = ownSold.filter((p) => (streamingDeliveryMode(productMetaOf(p)) === "GMAIL") === (mode === "PERSONAL"));
+    return own.length ? [{ key: OWN_PLAN_KEY, name: OWN_PLAN_NAME, mode, features: [], rank: -1, products: own }] : [];
+  };
+  const plansOf = (mode: "PERSONAL" | "SHARED") => [...ownPlan(mode), ...tierPlans.filter((t) => t.mode === mode)];
+  const personalPlans = plansOf("PERSONAL");
+  const sharedPlans = plansOf("SHARED");
+
+  // Ana səhifə kartından gələn paket (`?mehsul=`) öz rejimini özü seçir — seçim ekranı atlanır.
+  const linkedPersonal = personalPlans.some((t) => t.products.some((p) => p.id === initialProductId));
+  const linkedShared = sharedPlans.some((t) => t.products.some((p) => p.id === initialProductId));
+  const requested = linkedPersonal ? "PERSONAL" : linkedShared ? "SHARED" : accessModeFromSelection(groupSelection);
+  const planView: "CHOOSER" | "PERSONAL" | "SHARED" | "EMPTY" | null = !usesPlans
     ? null
-    : dbRequested === "PERSONAL" && dbPersonalTiers.length
-      ? "PERSONAL"
-      : dbRequested === "SHARED" && dbSharedTiers.length
-        ? "SHARED"
-        : dbPersonalTiers.length && dbSharedTiers.length
-          ? "CHOOSER"
-          : dbPersonalTiers.length
-            ? "PERSONAL"
-            : dbSharedTiers.length
-              ? "SHARED"
-              : "EMPTY";
-  const dbProductsFor = (tiers: typeof dbTiers) => {
-    const codes = new Set(tiers.map((t) => t.code));
-    return dbProducts.filter((p) => codes.has(productCode(p)));
-  };
-  const dbFromPerMonth = (rows: typeof products): number | null => {
-    let best = Infinity;
-    for (const p of rows) {
-      const months = Number((p.metadata as Record<string, unknown> | null)?.durationMonths);
-      if (Number.isFinite(months) && months > 0) best = Math.min(best, p.priceAznCents / months / 100);
-    }
-    return Number.isFinite(best) ? best : null;
-  };
-  const dbChoices: StreamingGroupChoice[] = [
+    : personalPlans.length && sharedPlans.length
+      ? requested ?? "CHOOSER"
+      : personalPlans.length
+        ? "PERSONAL"
+        : sharedPlans.length
+          ? "SHARED"
+          : "EMPTY";
+  const planChoices: StreamingGroupChoice[] = [
     {
-      title: "Bizə aid email, sizə aid otaq",
-      subtitle: "Hesab bizim, otaq sizin",
-      points: ["Mail, şifrə və PIN-i biz veririk", "Neçə nəfər üçün olduğunu seçirsiniz"],
+      title: "Bizim hesabda sənə aid otaq",
+      subtitle: "Hesab bizim, otaq sənin",
+      points: ["Giriş məlumatlarını biz göndəririk"],
       accent: "kabinet",
       selection: ACCESS_MODE_META.SHARED.selection,
     },
     {
-      title: "Sizə aid email ilə hesab",
-      subtitle: "Hesab sizin, plan sizin",
-      points: ["Öz mailiniz və şifrənizlə", "Abunəlik birbaşa öz hesabınıza qoşulur"],
+      title: "Öz hesabına plan",
+      subtitle: "Hesab sənin, plan sənin",
+      points: ["Alışda e-poçtunu və şifrəni yazırsan"],
       accent: "hesab",
       selection: ACCESS_MODE_META.PERSONAL.selection,
     },
   ];
-  const dbChoicePricing: StreamingGroupChoicePricing[] = [
-    { accent: "kabinet", fromPerMonthAzn: dbFromPerMonth(dbProductsFor(dbSharedTiers)), plans: [] },
-    { accent: "hesab", fromPerMonthAzn: dbFromPerMonth(dbProductsFor(dbPersonalTiers)), plans: [] },
-  ];
-  const toPickerProduct = (p: (typeof products)[number], metadata: Record<string, unknown> | null) => ({
-    id: p.id,
-    title: p.title,
-    description: p.description,
-    imageUrl: p.imageUrl,
-    priceAznCents: p.priceAznCents,
-    metadata,
-    availableStock: p._count.codes,
-  });
   // Şəxsi planlar plan seçicinin tab-larına çevrilir (variant məlumatı plandan inject olunur).
-  const dbPersonalProducts = dbProductsFor(dbPersonalTiers).map((p) => {
-    const tier = dbTierByCode.get(productCode(p))!;
-    const base = (p.metadata as Record<string, unknown> | null) ?? {};
-    return toPickerProduct(p, {
-      ...base,
-      variant: tier.name,
-      variantSlug: tier.key,
-      variantRank: tier.rank,
-      variantFeatures: tier.features,
-      commonFeatures: [],
-    });
-  });
+  const personalProducts = personalPlans.flatMap((plan) =>
+    plan.products.map((p) => ({
+      id: p.id,
+      title: p.title,
+      description: p.description,
+      imageUrl: p.imageUrl,
+      priceAznCents: p.priceAznCents,
+      metadata: {
+        ...productMetaOf(p),
+        variant: plan.name,
+        variantSlug: plan.key,
+        variantRank: plan.rank,
+        variantFeatures: plan.features,
+        commonFeatures: [],
+      },
+      availableStock: p._count.codes,
+    })),
+  );
+  const sharedPackages = sharedPlans.flatMap((plan) => toPickerPackages(plan.products, () => plan.key));
+  const vpnNeeded = sharedPlans.some((plan) => plan.products.some((p) => productMetaOf(p).vpnRequired === true));
 
-  // Parent chooser (məs. /streaming/netflix) — "secim" verilməyibsə 2 seçim
-  // göstərilir; "kabinet" verilibsə kabinet landing açılır.
-  const groupChooser = group?.chooser ?? null;
-  const showGroupChooser = !!groupChooser && !activeVariant && groupSelection !== "kabinet";
-  // Netflix seçim addımı vizual landing-dir (NetflixLanding): ana səhifə vitrininin datası və kartları.
-  // Netflix paketi yoxdursa (null) köhnə iki kartlı seçim ekranı qalır.
-  const netflixShowcase =
-    showGroupChooser && svc.slug === "netflix"
-      ? buildNetflixShowcase(products, {
-          guideVideoUrl: (
-            await prisma.streamingPlatform
-              .findUnique({ where: { code: NETFLIX_GROUP_CODE }, select: { guideVideoUrl: true } })
-              .catch(() => null)
-          )?.guideVideoUrl,
-        })
-      : null;
-  const showGroupLanding = groupLanding.length > 0 && !activeVariant && !showGroupChooser;
-  // Netflix otaq addımı: paket + nəfər + müddət bir səhifədədir (müqayisə səhifəsi yoxdur).
-  const showCabinetPicker = showGroupLanding && svc.slug === "netflix";
+  const showNetflixChooser = !!group && !activeVariant && groupSelection !== "kabinet";
+  const netflixShowcase = showNetflixChooser
+    ? buildNetflixShowcase(products, {
+        guideVideoUrl: (
+          await prisma.streamingPlatform
+            .findUnique({ where: { code: NETFLIX_GROUP_CODE }, select: { guideVideoUrl: true } })
+            .catch(() => null)
+        )?.guideVideoUrl,
+      })
+    : null;
+  // Netflix otaq addımı: paket + nəfər + müddət bir səhifədədir.
+  const showCabinetPicker = !!group && !showNetflixChooser && !activeVariant && cabinetTiers.length > 0;
   // Header/featured bölmələrini gizlədən "landing" rejimi.
   const landingMode =
-    showVariantLanding || showGroupLanding || showGroupChooser || (dbView != null && dbView !== "PERSONAL");
+    showVariantLanding || showNetflixChooser || showCabinetPicker || (planView != null && planView !== "PERSONAL");
 
   // Picker-ə ötürüləcək məhsullar: konkret tier seçilibsə yalnız onun paketləri.
   const pickerProducts = activeVariant
@@ -436,7 +303,6 @@ export default async function StreamingServiceDetail({
     ],
   };
 
-
   return (
     <main className="min-h-screen bg-zinc-950 text-zinc-100">
       <script
@@ -471,41 +337,35 @@ export default async function StreamingServiceDetail({
                 ? `${svc.label} paketləri`
                 : activeVariant
                   ? `${svc.label} ${activeVariant.name}`
-                  : "Plan seç"}
+                  : svc.label}
             </h2>
             <p className="mt-1 text-sm text-zinc-500">
               {isMusic
                 ? "Müddətini seç, sifarişdən sonra hesab məlumatları emailinə göndəriləcək."
-                : dbView === "PERSONAL"
-                  ? `Abunəlik birbaşa öz ${svc.label} hesabına aktivləşdirilir — alışda hesabın e-poçtunu və şifrəsini yazırsan.`
+                : planView === "PERSONAL"
+                  ? `Abunəlik birbaşa öz ${svc.label} hesabına aktivləşdirilir — alışda hesabın e-poçtunu və şifrəsini yazırsan, sonra şifrəni dəyişə bilərsən.`
                   : streamingUsesCustomerEmail(svc.code)
                     ? "Azərbaycanda yaşayan müştərilər üçün uyğundur."
                     : "Müddətini seç, ödənişdən sonra giriş məlumatları sənə göndəriləcək."}
             </p>
           </header>
         )}
-        {dbView === "CHOOSER" ? (
-          <StreamingGroupChooser
-            serviceLabel={svc.label}
-            basePath={detailHref}
-            choices={dbChoices}
-            pricing={dbChoicePricing}
-          />
-        ) : dbView === "SHARED" ? (
-          <NetflixCabinetPicker
-            serviceLabel={svc.label}
-            initialKey={initialPackage}
-            initialProductId={initialProductId}
-            tiers={dbSharedTiers.map((t) => ({ key: t.key, code: t.code, name: t.name, features: t.features }))}
-            products={dbProductsFor(dbSharedTiers).map((p) => ({
-              id: p.id,
-              title: p.title,
-              imageUrl: p.imageUrl,
-              priceAznCents: p.priceAznCents,
-              metadata: (p.metadata as Record<string, unknown> | null) ?? null,
+        {planView === "CHOOSER" ? (
+          <StreamingGroupChooser serviceLabel={svc.label} basePath={detailHref} choices={planChoices} />
+        ) : planView === "SHARED" || planView === "EMPTY" ? (
+          <PackagePicker
+            brand={svc.label}
+            defaultPlanKey={initialPackage}
+            plans={sharedPlans.map((t) => ({
+              key: t.key,
+              name: t.name,
+              skin: streamingSkin(svc.code),
+              points: t.features,
             }))}
+            packages={sharedPackages}
+            note={`Ödənişdən sonra giriş məlumatlarını biz göndəririk.${vpnNeeded ? " VPN tələb olunur." : ""}`}
           />
-        ) : dbView === "PERSONAL" ? (
+        ) : planView === "PERSONAL" ? (
           <StreamingPlanPicker
             allowAnyEmail
             authMode="GMAIL_PASSWORD"
@@ -516,21 +376,13 @@ export default async function StreamingServiceDetail({
               tagline: svc.tagline,
               description: svc.description,
             }}
-            products={dbPersonalProducts}
+            products={personalProducts}
           />
-        ) : dbView === "EMPTY" ? (
-          <div className="rounded-2xl border border-dashed border-zinc-800 bg-zinc-900/30 p-8 text-center text-sm text-zinc-400">
-            {svc.label} üçün aktiv plan yoxdur.
-          </div>
         ) : netflixShowcase ? (
-          <NetflixLanding brand={netflixShowcase} />
-        ) : showGroupChooser ? (
-          <StreamingGroupChooser
-            serviceLabel={svc.label}
-            basePath={detailHref}
-            choices={groupChooser!}
-            pricing={groupChoicePricing}
-          />
+          <NetflixLanding brand={netflixShowcase} products={products} />
+        ) : showNetflixChooser ? (
+          // Satışda Netflix paketi yoxdur — boş hala düşür.
+          <PackagePicker brand={svc.label} plans={[]} packages={[]} />
         ) : showCabinetPicker ? (
           <NetflixCabinetPicker
             tiers={cabinetTiers}
@@ -551,15 +403,14 @@ export default async function StreamingServiceDetail({
         ) : landingMode ? (
           <StreamingVariantLanding
             serviceLabel={svc.label}
-            variants={showGroupLanding ? groupLanding : landingVariants}
-            commonFeatures={showGroupLanding ? groupCommon : commonFeatures}
+            variants={landingVariants}
+            commonFeatures={commonFeatures}
           />
         ) : isYoutube ? (
           <StreamingPlanPicker
             productType="PLATFORM"
             authMode="GMAIL_PASSWORD"
             platformKind="YOUTUBE"
-            heroImageUrl={svc.heroImageUrl ?? null}
             serviceOverride={{ code: svc.code, label: svc.label, tagline: svc.tagline, description: svc.description }}
             products={filtered.map((p) => ({
               id: p.id,
@@ -613,19 +464,6 @@ export default async function StreamingServiceDetail({
           />
         )}
       </section>
-
-      {/* Netflix seçim addımları qısa qalır: xəbər və bələdçi bloku yoxdur. */}
-      {!showGroupChooser && !showCabinetPicker && dbView !== "CHOOSER" && dbView !== "SHARED" && (
-        <>
-          <NewsSection
-            scope={`STREAMING_${svc.code}`}
-            title={`${svc.label} xəbərləri`}
-            subtitle={`${svc.label} kataloqundan yeni anonslar, premyera tarixləri və xüsusi təkliflər.`}
-          />
-
-          <PlatformGuidesSection scope={`STREAMING_${svc.code}`} />
-        </>
-      )}
     </main>
   );
 }

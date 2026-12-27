@@ -96,9 +96,11 @@ ağır şəkillər** idi. Ölçmə: `/oyunlar` mobil — blur elementi 142 → 2
 - **Oyun səhifəsi**: telefonda qapaq kiçik və başlığın yanındadır ki, qiymət kartı (`#game-buy-box`) ilk ekrana
   düşsün; kart ekrandan çıxanda [StickyBuyBar](app/oyunlar/[slug]/StickyBuyBar.tsx) (< lg, alt menyunun üstündə).
   "PS Store-da bax" linki YOXDUR (müştərini Sony-yə göndərirdi). Referal sətri kataloq kartında YOX, yalnız burada.
-- **Ana səhifə sırası**: banner → güvən zolağı → flash deal → Populyar oyunlar (`fetchPopularGameCards`, lib/popularity
-  sırası) → **Film və seriallar** karuseli → Abunəliklər (matris + Netflix/Spotify vitrini) → dəstlər → rəylər (yığcam, `TestimonialsRail compact`,
-  filtr/səhifələmə `/reyler`-dədir) → FAQ. "Niyə biz" kartları və `SectionFlowDivider` zolaqları qəsdən çıxarılıb.
+- **Ana səhifə sırası** (2026-12): banner → güvən zolağı ([HomeTrustBar](components/HomeTrustBar.tsx) — nazik, yalnız real
+  rəqəmlər) → **Abunəliklər** (hədiyyə kartları, aşağıda "Hədiyyə kartları") → dəstlər → flash deal → Populyar oyunlar
+  (`fetchPopularGameCards`, lib/popularity sırası) → **Film və seriallar** karuseli → rəylər (yığcam, `TestimonialsRail compact`,
+  filtr/səhifələmə `/reyler`-dədir) → FAQ (birinci cavab həqiqətən satılan xidmətlərdən qurulur). "Niyə biz" kartları və
+  `SectionFlowDivider` zolaqları qəsdən çıxarılıb.
 - **Profil menyusu — 9 bənd** ([ProfileSidebar](components/ProfileSidebar.tsx)): Ümumi baxış, Sifarişlər, Abunəliklərim,
   Kömək, Balans, PSN hesablarım, Favorilər, Referallar, Hesab məlumatları (+ "Qutu açılışları" yalnız tarixçəsi olana).
   Telefonda tək sətirlik üfüqi lentdir (`<aside>`-dakı `min-w-0` VACİBDİR — yoxsa lent grid-i ≈1150px-ə uzadıb
@@ -167,7 +169,7 @@ Website Xidməti (`/xidmetler`), Oyun paketləri (`GameBundle`, `/paket`), Strea
 Köhnə AI / Epic hesab açma sifarişləri üçün admin tab-ı yalnız data olduqda görünür.
 
 Süzgəc tətbiq olunan yerlər: header kateqoriyaları (`SiteHeaderServer` + `SiteHeader`),
-footer, ana səhifə (abunəlik matrisi, flash deal, bannerlər — banner
+footer, ana səhifə (abunəlik kartları, flash deal, bannerlər — banner
 `linkUrl`-i `isOpenStorePath` ilə), `isServiceBundleSellable`,
 navbar axtarışı, reels SERVICE CTA-sı, `/api/cart/refresh` (`missing` → səbətdən
 silinir), `/api/cart/checkout` (kataloq sorğusunda süzülür → 409), birbaşa alış
@@ -190,35 +192,38 @@ Tək mənbə: [lib/streamingAccess.ts](lib/streamingAccess.ts) (client-safe). Ad
 - **Satış**: üst xidmətin "Saytda satılır" açarı (`StreamingPlatform.storeSellable`) → paketlərə `storeSellable: true`
   → `isSellableServiceProduct` / `sellableServiceWhere`. Netflix koda görə həmişə açıqdır, bayraqdan asılı deyil.
 - **Qiymət cədvəli boş xana = satışdan çıxır** (`isActive=false`), paket SİLİNMİR (sifariş tarixçəsi).
-- **Vitrin**: `/streaming/<xidmət>` — iki rejim varsa seçim ekranı, `?secim=sexsi|paylasimli` (+`&paket=`).
-  Plan slug-ı üst xidmətə yönləndirir. Ana səhifə matrisində admin xidmətlərinə (HBO Max və s.) tək
-  "ayda X ₼-dan" kartı; **Netflix və Spotify isə öz vitrinindədir** (aşağıya bax).
-- **Ana səhifə vitrini (2026-11)**: [lib/homeSubscriptionShowcase.ts](lib/homeSubscriptionShowcase.ts) (saf) +
-  [HomeSubscriptionShowcase](components/HomeSubscriptionShowcase.tsx) (server komponenti, şəkilsiz). Netflix: hər plan
-  (Basic/Standart/Premium, Yanımda/Evimdə/Evimdə VIP) × nəfər bir sətirdir; Spotify: Individual/Duo/Family.
-  **Ana səhifədə hər sətir BİR kartdır** ("ayda X ₼-dan" + müddətlər, 2026-11 — əvvəl hər müddət ayrıca kart idi
-  və Netflix bloku telefonda ~2.5 ekran tuturdu). **Kart dizaynı "Abunəliklər" matrisi ilə eynidir**
-  ([ShowcasePlanCards](components/ShowcasePlanCards.tsx), 2026-11): kvadrat qapaq + nişan, ad, qiymət, dəyirmi düymə;
-  qapaq şəkil FAYLI deyil, sətrin `visual`-ından koddan çəkilir (keyfiyyət 720p/4K, cihazlar — Yanımda-da TV üstündən
-  xətlənir, nəfər/ekran sayı). Brend işarəsi `public/brands/*.webp` (1–3 KB). Telefonda hər qrup üfüqi lentdir.
-  Qapaq rəngləri `style`-dadır — açıq tema `.text-white`-ı tündə çevirir, qapaq isə tünd qalmalıdır.
-  ⚠️ Vitrin datası `getHomePageData` keşindədir — sətrin formasını dəyişəndə keş açarını (`home-page-data-vN`) artır,
-  yoxsa deploy-dan sonra köhnə keş dəyəri səhifəni sındırır. Kart səbətə atmır — sətrin ilk müddətinin `?mehsul=<id>` linkidir,
-  alış səhifəsi həmin paketi seçili açır, müddəti müştəri orada dəyişir
-  (`NetflixCabinetPicker`/`NetflixAccountPlanCard` server-dən, `SpotifyPlanPicker` mount-da URL-dən — music səhifəsi
-  statik qalsın deyə). Bu paketlər matrisə düşmür (`isNetflixProduct`, `isShowcaseSpotifyProduct`).
-  ⚠️ `hideFromLanding` vitrində **işləmir** — o, köhnə matrisin bayrağıdır; prod-da köhnə bayraq 1 nəfərlik otaqları
-  gizlədirdi. Paketi vitrindən çıxarmaq = qiymət xanasını boşaltmaq. `/admin/subscription-packages` bu paketləri
-  "Öz vitrinində" kimi göstərir. Netflix panelinin altında **"Aralarındakı fərq nədir?"** modalı
-  ([HomePlanGuide](components/HomePlanGuide.tsx)): YouTube videosu `StreamingPlatform(NETFLIX).guideVideoUrl`-dandır
-  (admin → Netflix → "Ad, təsvir, ünvan"), boşdursa yalnız `STREAMING_VARIANTS` müqayisəsi; iframe yalnız açılanda.
-  Test: `npm run test:homeshowcase`.
-- **`/streaming/netflix` seçim addımı** ([NetflixLanding](components/NetflixLanding.tsx), 2026-11): əvvəl iki mətn kartı
-  idi və müştəri "otaq" ilə "öz hesab"ın fərqini anlamırdı. İndi: iki yol illüstrasiya ilə ("Kim izləyir?" ekranı /
-  e-poçt → plan aktivdir), bütün planlar ana səhifə kartları ilə (`buildNetflixShowcase` — eyni data və linklər),
-  "Aralarındakı fərq nədir?" modalı, müqayisə cədvəli, addımlar. Netflix paketi yoxdursa köhnə `StreamingGroupChooser`
-  qalır (HBO Max kimi admin xidmətləri də onu işlədir). Mətndəki faktlar `StreamingPlanPicker` şərtlərindən və
-  `STREAMING_VARIANTS`-dandır — çatdırılma vaxtı kimi yoxlanmamış iddia yazma.
+- **Vitrin**: `/streaming/<xidmət>` — iki rejim varsa seçim ekranı, `?secim=sexsi|paylasimli` (+`&paket=`, `&mehsul=`).
+  Plan slug-ı üst xidmətə yönləndirir. ⚠️ Yalnız **satılan paketi olan** plan sayılır və xidmətin öz (rejimsiz) paketləri
+  "Standart" planı kimi həmişə qalır: 2026-12-də qiymətsiz "Reklamlı" planı yaranan kimi `/streaming/hbo-max` "aktiv plan
+  yoxdur" yazırdı, ana səhifə isə həmin paketləri satırdı.
+- **Hədiyyə kartları (2026-12, sahibin qərarı)**: ana səhifənin "Abunəliklər" bölməsində **HƏR AKTİV PAKET bir kartdır** — kartda
+  öz müddəti ("3 ay") və **tam qiyməti**. ⛔ "Ayda X ₼-dan" / "aylıq başlanğıc qiymət" vitrində və alış səhifələrində YOXDUR.
+  | Qat | Fayl |
+  | --- | --- |
+  | Saf qurucu (qruplar, sıra, link, səbət, stok) | [lib/homeGiftCards.ts](lib/homeGiftCards.ts) — `npm run test:homegiftcards` |
+  | Kartın görünüşü (rəng + loqo, `skin`) | [GiftCard](components/GiftCard.tsx) |
+  | Bölmə (xidmət çipləri, telefonda lent, sm+ tək şəbəkə) | [GiftCardShelf](components/GiftCardShelf.tsx) — ana səhifə, `/playstation`, `/streaming/netflix` |
+  | Netflix / Spotify plan qaydaları + linklər | [lib/homeSubscriptionShowcase.ts](lib/homeSubscriptionShowcase.ts) — `npm run test:homeshowcase` |
+  - Qrup sırası: PS Plus → EA Play → Netflix → digər streaming (admin sırası) → Spotify. Bir xidmətin 12-dən çox paketi varsa
+    qalanı "Daha N paket" arxasındadır. Kart alış səhifəsini paket seçili açır (`?mehsul=<id>`); düymə birbaşa səbətə atır,
+    e-poçt/şifrə və ya şərt təsdiqi istəyən paketdə (Netflix, Spotify, öz hesabına plan) isə səhifəyə aparır.
+  - ⚠️ `metadata.hideFromLanding` artıq HEÇ YERDƏ işləmir (bazada qala bilər). Paketi ana səhifədən çıxarmaq = satışdan çıxarmaq.
+    `/admin/subscription-packages`-də "Gizlə" düyməsi yoxdur, yalnız siyahı və silmə.
+  - Kart şəkil FAYLI deyil, koddan çəkilir (container query `cqw`, blur/animasiya yoxdur); loqolar `public/brands/*.webp` (2–4 KB).
+    Rənglər `style`-dadır — açıq tema `.text-white`-ı tündə çevirir. Yeni xidmət = `streamingSkin` + `GiftCard`-da bir `skin`.
+  - ⚠️ Data `getHomePageData` keşindədir — `GiftCardItem` formasını dəyişəndə keş açarını (`home-page-data-vN`) artır.
+  - Netflix satılanda şəbəkənin altında **"Aralarındakı fərq nədir?"** modalı ([HomePlanGuide](components/HomePlanGuide.tsx)): YouTube
+    videosu `StreamingPlatform(NETFLIX).guideVideoUrl`-dandır (admin → Netflix → "Ad, təsvir, ünvan"), boşdursa yalnız
+    `STREAMING_VARIANTS` müqayisəsi; iframe yalnız açılanda.
+- **Alış səhifələri sadədir (2026-12)**: `/ps-plus`, `/ea-play` və paylaşımlı streaming (HBO Max, Prime, Gain…) TƏK ekrandır —
+  [PackagePicker](components/PackagePicker.tsx) (paketlər [lib/pickerPackages.ts](lib/pickerPackages.ts)): kart → plan → nəfər → müddət
+  (tam qiymət) → düymə. Tək variantı olan addım göstərilmir. Xəbər, bələdçi, "HD keyfiyyət" plitələri, cihaz siyahısı qəsdən
+  çıxarılıb — geri qaytarma. URL client-də oxunur ki, `/ps-plus` və `/ea-play` statik qalsın. Öz hesabına planlar
+  `StreamingPlanPicker`-dədir (e-poçt/şifrə modalı), Netflix otağı `NetflixCabinetPicker`-də (şərt modalı).
+- **`/streaming/netflix` seçim addımı** ([NetflixLanding](components/NetflixLanding.tsx)): iki yol illüstrasiya ilə ("Kim izləyir?"
+  ekranı / e-poçt → plan aktivdir), altında bütün paketlər hədiyyə kartı kimi və fərq modalı. Müqayisə cədvəli və addımlar
+  çıxarılıb. Mətndəki faktlar `StreamingPlanPicker` şərtlərindən və `STREAMING_VARIANTS`-dandır — çatdırılma vaxtı kimi
+  yoxlanmamış iddia yazma.
 - **Netflix kilidlidir** (`isLockedStreamingGroup`): vitrini koddadır (`lib/streamingGroups.ts`), planları CRM
   xəritəsinə bağlıdır (`lib/crmNetflix.ts`) — admin plan əlavə/silə bilməz, yalnız qiymət/cihaz/stok.
   DB sütunları boş olsa da `resolvePlatformGroup` Netflix kodlarını tanıyır.
@@ -261,8 +266,8 @@ Tək mənbə: [lib/streamingAccess.ts](lib/streamingAccess.ts) (client-safe). Ad
   Bağlantılar-da bağla), "CRM qiyməti gözlənilir". `metadata.crmPrice` = CRM-in son qiyməti (`{ key, newAznCents,
   activeAznCents, syncedAt }`); `release` onu silir, amma qiymət yenə admin-dən yazılmır (donur). WORK (LinkedIn) istisnadır.
 - ⚠️ **Paket metadata-sını yazan HƏR admin yolu `crmPrice`-ı saxlamalıdır** — sıfırdan quranlar (`buildProductMetadata`,
-  music `UPSERT_PRODUCT`, platforms `UPSERT`) `keepCrmPrice` ilə, qalanları (`applyDerived`, `SET_SERVICE_*`, referal,
-  vitrin bayrağı) `...meta` yayaraq. Yeni yazma yolunda da — yoxsa kilid səssizcə itir və admin qiyməti satılır.
+  music `UPSERT_PRODUCT`, platforms `UPSERT`) `keepCrmPrice` ilə, qalanları (`applyDerived`, `SET_SERVICE_*`,
+  referal) `...meta` yayaraq. Yeni yazma yolunda da — yoxsa kilid səssizcə itir və admin qiyməti satılır.
 - **`isActive`-i həm store admin, həm CRM dəyişir** (2026-12-22): store admin cədvəldə xananı söndürür / açır; CRM
   `/pricing`-də qiymətin yanındakı açarla paketi (`on` / `off`) və ya planın hamısını (`pause` / `resume`) açıb-bağlayır
   (`/api/partner/subscription-availability`). `pause` yalnız satışda olan / CRM qiymətini gözləyən paketi bağlayır və
@@ -304,7 +309,7 @@ Tək mənbə: [lib/streamingStockShared.ts](lib/streamingStockShared.ts) (saf, `
   `PENDING`, son 7 gün, nəfər sayı ilə) — eyni provayderin planları slotları bölüşür. 2 nəfərlik paket 2 yer istəyir.
 - Vitrin: alış səhifələri ISR-dir (`revalidate = 1800`) — stok SERVER-də render olunmur, client
   `useStreamingAvailability()` → `GET /api/streaming/stock` (60 san. proses keşi) oxuyur; `StreamingPlanPicker` "Stokda
-  yoxdur" göstərir; `NetflixCabinetPicker` də (HBO Max kimi xidmətlər) plan kartında və düymədə (2 nəfərə yer çatmırsa
+  yoxdur" göstərir; `PackagePicker` (HBO Max kimi xidmətlər) düymədə, ana səhifə kartı da eyni (2 nəfərə yer çatmırsa
   "Yalnız N yer qalıb"). Yüklənənə qədər satışdadır sayılır.
 - **Checkout** (`/api/cart/checkout`) CRM-i təzə oxuyur və çatmırsa 409 `OUT_OF_STOCK`. CRM əlçatmazdırsa BLOKLAMIR
   (3 san. timeout) — sifariş CRM gözləmə siyahısına düşür, boş yer açılanda təyin olunur.

@@ -181,7 +181,7 @@ export default function NetflixCabinetExperience({
               <div className={styles.priceBlock}>
                 <div className={styles.totalLabel}><span>Yekun ödəniş</span>{selected.savingCents > 0 && <span className={styles.savings}>{money(selected.savingCents)} ₼ qənaət</span>}</div>
                 <p className={styles.total}><strong>{money(selected.priceAznCents)} <span>₼</span></strong>{(selected.regularCents != null || selected.savingCents > 0) && <del>{money(selected.regularCents ?? selected.fullCents)} ₼</del>}</p>
-                <p className={styles.monthly}>Ayda {money(selected.perMonthCents)} ₼ · {selected.months} ay üçün birdəfəlik ödəniş</p>
+                <p className={styles.monthly}>{selected.months} ay üçün birdəfəlik ödəniş</p>
                 {selected.renewalAznCents != null && <p className={styles.renewal}>Aktiv abunəçilər üçün uzatma: {money(selected.renewalAznCents)} ₼</p>}
               </div>
             )}

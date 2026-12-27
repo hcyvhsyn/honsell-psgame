@@ -6,13 +6,11 @@ import {
   AlertTriangle,
   Ban,
   Check,
-  Globe2,
   Info,
   Minus,
   Monitor,
   Plus,
   ShieldAlert,
-  ShieldCheck,
   ShoppingCart,
   Smartphone,
   Star,
@@ -21,7 +19,6 @@ import {
   Tv as TvIcon,
   Users,
   X,
-  Zap,
 } from "lucide-react";
 import { useCart } from "@/lib/cart";
 import { newPasswordValid } from "@/lib/accountPassword";
@@ -33,6 +30,8 @@ import {
   validateStreamingDetails,
 } from "@/lib/streamingCart";
 import { getServiceVariantConfig } from "@/lib/streamingVariants";
+import GiftCard from "./GiftCard";
+import { streamingSkin } from "@/lib/homeGiftCards";
 import ReferralBadge from "./ReferralBadge";
 import { useStreamingAvailability } from "./useStreamingAvailability";
 import { availableFor, canSellSeats, type StreamingAvailability } from "@/lib/streamingStockShared";
@@ -307,7 +306,6 @@ export default function StreamingPlanPicker({
   productType = "STREAMING",
   authMode,
   platformKind,
-  heroImageUrl,
   serviceOverride,
   allowAnyEmail = false,
   accountLabel = "Netflix",
@@ -319,8 +317,6 @@ export default function StreamingPlanPicker({
   /** Gmail/şifrə toplanması. YouTube üçün "GMAIL_PASSWORD". */
   authMode?: "GMAIL" | "GMAIL_PASSWORD";
   platformKind?: string;
-  /** Platforma hero şəkli (music platformaları StreamingPlatform-dan oxuyur). */
-  heroImageUrl?: string | null;
   /** serviceDisplay-i əvəz edir (music kodları STREAMING_SERVICE_META-da yoxdur). */
   serviceOverride?: { code: string; label: string; tagline: string; description: string };
   /**
@@ -388,23 +384,6 @@ export default function StreamingPlanPicker({
       .sort((a, b) => a.m.durationMonths - b.m.durationMonths);
   }, [effectiveSeats, effectiveVariant, hasVariants, enriched]);
 
-  const cheapestPerMonthId = useMemo(() => {
-    if (durationOptions.length === 0) return null;
-
-    let bestId: string | null = null;
-    let bestPpm = Infinity;
-
-    for (const x of durationOptions) {
-      const ppm = x.p.priceAznCents / x.m.durationMonths;
-      if (ppm < bestPpm) {
-        bestPpm = ppm;
-        bestId = x.p.id;
-      }
-    }
-
-    return bestId;
-  }, [durationOptions]);
-
   const serviceCode =
     serviceOverride?.code || durationOptions[0]?.m.service || enriched[0]?.m.service || "STREAMING";
   const isNetflixAccountPlans = serviceCode === "NETFLIX_VVIP";
@@ -458,18 +437,7 @@ export default function StreamingPlanPicker({
 
   const service = serviceOverride ?? serviceDisplay(serviceCode);
   const theme = SERVICE_THEMES[serviceCode] ?? DEFAULT_THEME;
-  const supportedDevices = orderedDevices(durationOptions.flatMap((x) => x.m.devices));
-  // Platforma şəkli: əvvəlcə prop (music platformaları StreamingPlatform-dan),
-  // sonra streaming metadata, sonra hər hansı paketin öz şəkli.
-  const platformImage =
-    heroImageUrl ||
-    durationOptions.find((x) => x.m.platformImageUrl)?.m.platformImageUrl ||
-    durationOptions.find((x) => x.p.imageUrl)?.p.imageUrl ||
-    null;
   const vpnRequired = durationOptions.some((x) => x.m.vpnRequired);
-  // Müştərinin öz hesabına aktivləşən plan (şəxsi hesab) — kabinet yoxdur.
-  const ownAccount = durationOptions.some((x) => x.m.deliveryMode === "GMAIL");
-  const deliveryLabel = ownAccount ? "Öz hesabına aktivləşmə" : "Tez çatdırılma";
 
   return (
     <div className="space-y-5">
@@ -521,26 +489,16 @@ export default function StreamingPlanPicker({
         />
       ) : (
         <>
-          <ServiceOverview
-            service={service}
+          <PlanNotes
+            serviceLabel={service.label}
             theme={theme}
-            seats={effectiveSeats}
             vpnRequired={vpnRequired}
-            deliveryLabel={deliveryLabel}
-            ownAccount={ownAccount}
-            devices={supportedDevices}
-            imageUrl={platformImage}
             terms={resolveTerms(serviceCode, effectiveVariant)}
           />
 
           {hasVariants && (
             <section aria-label="Paket seç" className="space-y-3">
-              <div>
-                <p className="text-sm font-semibold text-zinc-300">Paket seç</p>
-                <p className="mt-0.5 text-xs text-zinc-500">
-                  Paketlər arasındakı fərqi oxuyun — sizə uyğununu seçin.
-                </p>
-              </div>
+              <p className="text-sm font-semibold text-zinc-300">Paket seç</p>
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {variantOptions.map((v) => {
                   const active = v.name === effectiveVariant;
@@ -569,18 +527,13 @@ export default function StreamingPlanPicker({
                         {isVip && <Star className={`h-4 w-4 ${theme.accentText}`} />}
                         <h4 className="text-lg font-black leading-tight text-white">{v.name}</h4>
                       </div>
-                      <p className="mt-1 text-sm text-zinc-400">
-                        <span className="text-xl font-black text-white tabular-nums">
-                          {(v.fromPpm / 100).toFixed(2)}
-                        </span>{" "}
-                        ₼ / aydan
-                      </p>
-
-                      <div className="mt-3 space-y-2 border-t border-zinc-200 dark:border-white/10 pt-3">
-                        {v.features.map((f, i) => (
-                          <FeatureRow key={i} feature={f} />
-                        ))}
-                      </div>
+                      {v.features.length > 0 && (
+                        <div className="mt-3 space-y-2">
+                          {v.features.map((f, i) => (
+                            <FeatureRow key={i} feature={f} />
+                          ))}
+                        </div>
+                      )}
                     </button>
                   );
                 })}
@@ -592,91 +545,47 @@ export default function StreamingPlanPicker({
             <p className="text-sm font-semibold text-zinc-300">
               {hasVariants && effectiveVariant ? `${effectiveVariant} — müddət seç` : "Müddət"}
             </p>
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-              {durationOptions.map((x) => {
-                const isBest = x.p.id === cheapestPerMonthId && durationOptions.length > 1;
-                const stock = inStock(availability, x.m);
-                const discountPct = discountPercent(x.m.originalPriceAznCents, x.p.priceAznCents);
-                const perMonth = x.p.priceAznCents / 100 / x.m.durationMonths;
-
-                return (
-                  <div
-                    key={x.p.id}
-                    className={`group relative flex flex-col overflow-hidden rounded-[22px] border border-zinc-200 dark:border-white/10 bg-zinc-950/80 p-3 transition duration-200 hover:border-zinc-200 dark:hover:border-white/25 hover:bg-zinc-900/80 ${
-                      !stock ? "opacity-50" : ""
-                    }`}
-                  >
-                    {isBest ? (
-                      <span className={`absolute right-0 top-0 z-10 inline-flex items-center gap-1 rounded-bl-xl rounded-tr-[21px] px-3 py-2 text-[11px] font-bold ${theme.activeBadge}`}>
-                        <Star className="h-3.5 w-3.5" />
-                        Ən sərfəli
+            <div className="grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 sm:gap-x-4 lg:grid-cols-4 xl:grid-cols-5">
+              {durationOptions.map((x) => (
+                <div key={x.p.id} className="min-w-0">
+                  <GiftCard
+                    skin={streamingSkin(serviceCode)}
+                    brand={service.label}
+                    plan={hasVariants ? effectiveVariant : ""}
+                    months={x.m.durationMonths}
+                    detail={effectiveSeats > 1 ? `${effectiveSeats} nəfər` : ""}
+                    discountPct={discountPercent(x.m.originalPriceAznCents, x.p.priceAznCents) ?? 0}
+                    className={`shadow-[0_10px_22px_-12px_rgba(24,24,27,0.55)] ${inStock(availability, x.m) ? "" : "opacity-50"}`}
+                  />
+                  <p className="mt-2.5 flex flex-wrap items-baseline gap-x-1.5 text-lg font-black tabular-nums text-white">
+                    {formatAzn(x.p.priceAznCents)} ₼
+                    {x.m.originalPriceAznCents != null && x.m.originalPriceAznCents > x.p.priceAznCents && (
+                      <span className="text-xs font-semibold text-zinc-500 line-through">
+                        {formatAzn(x.m.originalPriceAznCents)} ₼
                       </span>
-                    ) : discountPct != null ? (
-                      <span className="absolute right-3 top-3 z-10 rounded-full bg-violet-600/45 px-3 py-1 text-xs font-bold text-violet-700 dark:text-violet-50">
-                        -%{discountPct}
-                      </span>
-                    ) : null}
-
-                    <div className="relative aspect-square w-full overflow-hidden rounded-[16px] border border-zinc-200 dark:border-white/10 bg-black">
-                      {x.p.imageUrl ? (
-                        /* eslint-disable-next-line @next/next/no-img-element */
-                        <img
-                          src={x.p.imageUrl}
-                          alt={x.p.title}
-                          loading="lazy"
-                          className="absolute inset-0 h-full w-full object-cover"
-                        />
-                      ) : (
-                        <div className={`absolute inset-0 bg-gradient-to-br ${theme.logoGradient}`} />
-                      )}
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/70 to-transparent" />
-                      <div className="absolute bottom-3 left-3 flex items-end gap-1.5">
-                        <span className="text-4xl font-black leading-none text-zinc-50 drop-shadow">
-                          {x.m.durationMonths}
-                        </span>
-                        <span className="pb-1 text-sm font-medium text-zinc-50/80">ay</span>
-                      </div>
+                    )}
+                  </p>
+                  {x.m.referralPct > 0 && (
+                    <div className="mt-1.5">
+                      <ReferralBadge pct={x.m.referralPct} productName={x.p.title} />
                     </div>
-
-                    <div className="mt-3 flex flex-1 flex-col">
-                      <div className="flex flex-wrap items-baseline gap-2">
-                        {x.m.originalPriceAznCents != null && x.m.originalPriceAznCents > x.p.priceAznCents && (
-                          <span className="text-sm font-medium text-zinc-500 line-through tabular-nums">
-                            {formatAzn(x.m.originalPriceAznCents)}
-                          </span>
-                        )}
-                        <span className="text-2xl font-black text-white tabular-nums">
-                          {formatAzn(x.p.priceAznCents)}
-                        </span>
-                        <span className="text-sm font-semibold text-zinc-300">₼</span>
-                      </div>
-                      <p className="mt-1 text-xs text-zinc-400">
-                        Aylıq: <span className="font-semibold text-zinc-100 tabular-nums">{perMonth.toFixed(2)} ₼</span>
-                      </p>
-                      {x.m.referralPct > 0 && (
-                        <div className="mt-2">
-                          <ReferralBadge pct={x.m.referralPct} productName={x.p.title} />
-                        </div>
-                      )}
-
-                      <div className="mt-3 flex">
-                        <PlanAddButton
-                          product={x.p}
-                          meta={x.m}
-                          theme={theme}
-                          productType={productType}
-                          authMode={authMode}
-                          platformKind={platformKind}
-                          allowAnyEmail={allowAnyEmail}
-                          terms={resolveTerms(serviceCode, x.m.variant)}
-                          serviceLabel={service.label}
-                          accountLabel={accountLabel}
-                        />
-                      </div>
-                    </div>
+                  )}
+                  <div className="mt-2 flex">
+                    <PlanAddButton
+                      product={x.p}
+                      meta={x.m}
+                      theme={theme}
+                      productType={productType}
+                      authMode={authMode}
+                      platformKind={platformKind}
+                      allowAnyEmail={allowAnyEmail}
+                      terms={resolveTerms(serviceCode, x.m.variant)}
+                      serviceLabel={service.label}
+                      accountLabel={accountLabel}
+                    />
                   </div>
-                );
-              })}
+                </div>
+              ))}
             </div>
           </section>
         </>
@@ -804,8 +713,8 @@ const NETFLIX_SHARING_SECTIONS: { title: string; points: string[] }[] = [
 
 function NetflixSharingRules() {
   return (
-    <section aria-label="Netflix hesab paylaşımı qaydaları" className="rounded-2xl border border-zinc-200 dark:border-white/10 bg-zinc-950/80 p-5 sm:p-6">
-      <h3 className="text-xl font-black text-white">Netflix hesabının paylaşılması</h3>
+    <details className="rounded-2xl border border-zinc-200 dark:border-white/10 bg-zinc-950/80 p-5 sm:p-6">
+      <summary className="cursor-pointer text-base font-black text-white">Netflix hesabının paylaşılması qaydaları</summary>
       <div className="mt-4 grid gap-5 md:grid-cols-3">
         {NETFLIX_SHARING_SECTIONS.map((section) => (
           <div key={section.title}>
@@ -832,7 +741,7 @@ function NetflixSharingRules() {
           Netflix Yardım Mərkəzi — Netflix hesabınızı paylaşma
         </a>
       </p>
-    </section>
+    </details>
   );
 }
 
@@ -1121,168 +1030,47 @@ export function TermsModal({
   );
 }
 
-function ServiceOverview({
-  service,
+/** Yalnız alışdan əvvəl bilinməli olan: VPN tələbi və istifadə qaydaları. İkisi də yoxdursa heç nə çəkilmir. */
+function PlanNotes({
+  serviceLabel,
   theme,
-  seats,
   vpnRequired,
-  deliveryLabel,
-  ownAccount = false,
-  devices,
-  imageUrl,
   terms,
 }: {
-  service: ServiceDisplay;
+  serviceLabel: string;
   theme: ServiceTheme;
-  seats: number;
   vpnRequired: boolean;
-  deliveryLabel: string;
-  /** Abunəlik müştərinin öz hesabına qoşulur — "kabinet" mətnləri göstərilmir. */
-  ownAccount?: boolean;
-  devices: string[];
-  imageUrl: string | null;
   terms: ServiceTerms | null;
 }) {
   const [termsOpen, setTermsOpen] = useState(false);
-  const overviewItems = [
-    { Icon: Monitor, label: "HD keyfiyyət", detail: "Təmiz görüntü" },
-    { Icon: Zap, label: deliveryLabel, detail: "Sürətli aktivləşmə" },
-    ownAccount
-      ? { Icon: Users, label: "Öz hesabın", detail: "Giriş məlumatı səndə qalır" }
-      : { Icon: Users, label: `${seats} nəfər`, detail: "Yalnız sizə aid kabinet" },
-    { Icon: ShieldCheck, label: "Təhlükəsiz ödəniş", detail: "Qorunan checkout" },
-  ];
-  const serviceSummary =
-    service.description.trim() || "Ödənişdən sonra giriş məlumatları sənə göndərilir.";
-  const serviceTagline = service.tagline.trim() || "Premium streaming abunəliyi";
+  if (!vpnRequired && !terms) return null;
 
   return (
-    <section
-      className={`relative isolate overflow-hidden rounded-[28px] border ${theme.accentBorder} bg-zinc-950 shadow-sm dark:shadow-[0_28px_90px_-52px_rgba(0,0,0,0.95)]`}
-      aria-label={`${service.label} plan məlumatı`}
-    >
-      <div className={`pointer-events-none absolute inset-0 -z-10 hidden bg-gradient-to-br dark:block ${theme.panelGlow}`} />
-      <div className="pointer-events-none absolute inset-0 -z-10 hidden bg-[linear-gradient(120deg,rgba(9,9,11,0.98)_0%,rgba(24,24,27,0.92)_44%,rgba(8,19,23,0.96)_100%)] dark:block" />
-      <div className="pointer-events-none absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-white/35 to-transparent" />
-
-      <div className="grid gap-0 lg:grid-cols-[minmax(280px,0.92fr)_minmax(0,1.08fr)]">
-        <div className="p-3 sm:p-4 lg:p-5">
-          <div className="relative aspect-[4/4] w-full overflow-hidden rounded-[24px] border border-zinc-200 dark:border-white/10 bg-black shadow-[0_24px_70px_-44px_rgba(0,0,0,0.9)]">
-            {imageUrl ? (
-              /* eslint-disable-next-line @next/next/no-img-element */
-              <img
-                src={imageUrl}
-                alt={service.label}
-                loading="lazy"
-                className="absolute inset-0 h-full w-full object-cover"
-              />
-            ) : (
-              <div className={`absolute inset-0 bg-gradient-to-br ${theme.logoGradient}`} />
-            )}
-          </div>
-        </div>
-
-        <div className="relative flex min-w-0 flex-col justify-center px-5 pb-6 pt-2 sm:px-7 lg:px-10 lg:py-8">
-          <div className="pointer-events-none absolute inset-y-10 left-0 hidden w-px bg-gradient-to-b from-transparent via-white/15 to-transparent lg:block" />
-          <div className="relative">
-            <div className="flex flex-col gap-5 xl:flex-row xl:items-start xl:justify-between">
-              <div className="flex min-w-0 items-start gap-4 sm:gap-5">
-                <div className="min-w-0">
-                  <p className={`text-xs font-black uppercase tracking-[0.22em] ${theme.accentText}`}>
-                    Premium streaming
-                  </p>
-                  <h3 className="mt-2 max-w-2xl text-3xl font-black leading-[1.04] text-white sm:text-4xl lg:text-5xl">
-                    {service.label}
-                  </h3>
-                  <p className="mt-3 max-w-xl text-sm leading-6 text-zinc-400">
-                    {serviceSummary}
-                  </p>
-                  <div className="mt-4 flex flex-wrap gap-2">
-                    <span className="inline-flex items-center rounded-full border border-zinc-200 dark:border-white/10 bg-zinc-100 dark:bg-white/[0.045] px-3 py-1.5 text-xs font-bold text-zinc-300">
-                      {serviceTagline}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <div
-                className={`inline-flex w-fit shrink-0 items-center gap-2 rounded-full border px-4 py-2.5 text-sm font-black ${
-                  vpnRequired
-                    ? "border-amber-300/35 bg-amber-300/10 text-amber-700 dark:text-amber-100"
-                    : "border-emerald-300/35 bg-emerald-300/10 text-emerald-700 dark:text-emerald-100"
-                }`}
-              >
-                {vpnRequired ? <ShieldAlert className="h-4 w-4" /> : <Globe2 className="h-4 w-4" />}
-                {vpnRequired ? "VPN tələb olunur" : "VPN lazım deyil"}
-              </div>
-            </div>
-
-            <div className="mt-7 grid gap-3 sm:grid-cols-2">
-              {overviewItems.map((item) => (
-                <FeatureTile key={item.label} Icon={item.Icon} label={item.label} detail={item.detail} />
-              ))}
-            </div>
-
-            <p className="mt-4 flex items-start gap-2.5 rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-zinc-100 dark:bg-white/[0.03] px-3.5 py-3 text-sm leading-6 text-zinc-200">
-              <Users className={`mt-0.5 h-4 w-4 shrink-0 ${theme.accentText}`} />
-              <span>
-                {ownAccount
-                  ? "Abunəlik birbaşa sizin öz hesabınıza aktivləşdirilir. Alışda hesabın e-poçtunu və şifrəsini yazırsınız — aktivləşmədən sonra şifrəni dəyişə bilərsiniz."
-                  : "Sizə aid kabinet verilir və bu kabineti yalnız özünüz istifadə edə bilərsiniz. Birdən çox nəfər istifadə edəcəksinizsə, ona uyğun sayda alış edin."}
-              </span>
-            </p>
-
-            {devices.length > 0 && (
-              <div className="mt-6 rounded-[22px] border border-zinc-200 dark:border-white/[0.08] bg-zinc-100 dark:bg-black/20 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <p className={`text-sm font-black ${theme.accentText}`}>Dəstəklənən cihazlar</p>
-                  <p className="text-xs font-semibold text-zinc-500">
-                    {devices.length} cihaz növündə işləyir
-                  </p>
-                </div>
-                <div className="mt-4 flex flex-wrap gap-2">
-                  {devices.map((device) => (
-                    <DeviceChip key={device} device={device} theme={theme} />
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {terms && (
-              <button
-                type="button"
-                onClick={() => setTermsOpen(true)}
-                className="honsell-terms-btn group mt-6 inline-flex w-full items-center justify-between gap-3 rounded-[22px] border border-zinc-200 dark:border-white/[0.12] bg-zinc-100 dark:bg-black/20 px-4 py-3.5 text-left transition hover:border-zinc-200 dark:hover:border-white/30 hover:bg-zinc-100 dark:hover:bg-white/[0.05]"
-              >
-                <span className="flex items-center gap-3">
-                  <Info className={`h-5 w-5 shrink-0 transition-transform duration-300 group-hover:scale-110 ${theme.accentText}`} />
-                  <span>
-                    <span className="block text-sm font-black text-white">İstifadə qaydaları</span>
-                    <span className="block text-xs text-zinc-400">
-                      Alışdan əvvəl oxuyun — sifariş zamanı təsdiq tələb olunur
-                    </span>
-                  </span>
-                </span>
-                <span className={`inline-flex items-center gap-1 text-xs font-bold ${theme.accentText}`}>
-                  Oxu
-                  <span className="honsell-terms-arrow inline-block">→</span>
-                </span>
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm font-semibold">
+      {vpnRequired && (
+        <span className="inline-flex items-center gap-2 text-amber-700 dark:text-amber-200">
+          <ShieldAlert className="h-4 w-4" /> VPN tələb olunur
+        </span>
+      )}
+      {terms && (
+        <button
+          type="button"
+          onClick={() => setTermsOpen(true)}
+          className={`underline underline-offset-4 ${theme.accentText}`}
+        >
+          İstifadə qaydaları
+        </button>
+      )}
       {terms && termsOpen && (
         <TermsModal
           terms={terms}
-          serviceLabel={service.label}
+          serviceLabel={serviceLabel}
           theme={theme}
           mode="view"
           onClose={() => setTermsOpen(false)}
         />
       )}
-    </section>
+    </div>
   );
 }
 
@@ -1300,40 +1088,6 @@ function FeatureRow({ feature }: { feature: VariantFeature }) {
     <div className="flex items-start gap-2 text-sm leading-snug">
       <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${tone.iconClass}`} />
       <span className={tone.textClass}>{feature.text}</span>
-    </div>
-  );
-}
-
-function FeatureTile({
-  Icon,
-  label,
-  detail,
-}: {
-  Icon: LucideIcon;
-  label: string;
-  detail: string;
-}) {
-  return (
-    <div className="group flex min-h-[78px] items-start gap-3 rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-zinc-100 dark:bg-white/[0.035] p-3.5 transition hover:border-zinc-200 dark:hover:border-white/18 hover:bg-zinc-100 dark:hover:bg-white/[0.06]">
-      <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-zinc-200 dark:border-white/10 bg-black/30 text-violet-700 dark:text-violet-200 transition group-hover:text-white">
-        <Icon className="h-[18px] w-[18px]" />
-      </div>
-      <div className="min-w-0">
-        <p className="text-sm font-black leading-tight text-white">{label}</p>
-        <p className="mt-1 text-xs font-medium leading-5 text-zinc-500">{detail}</p>
-      </div>
-    </div>
-  );
-}
-
-function DeviceChip({ device, theme }: { device: string; theme: ServiceTheme }) {
-  const meta = DEVICE_META[device];
-  const Icon = meta.Icon;
-
-  return (
-    <div className="inline-flex h-11 items-center gap-2.5 rounded-full border border-zinc-200 dark:border-white/[0.08] bg-zinc-100 dark:bg-white/[0.035] px-3.5 text-sm font-bold text-zinc-100">
-      <Icon className={`h-[18px] w-[18px] shrink-0 ${theme.accentText}`} />
-      <span className="min-w-0 truncate">{meta.label}</span>
     </div>
   );
 }

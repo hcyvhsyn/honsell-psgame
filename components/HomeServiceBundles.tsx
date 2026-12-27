@@ -34,18 +34,19 @@ export default function HomeServiceBundles({
   };
 
   return (
-    <section id="xidmet-destleri" className="py-10 sm:py-12">
+    <section id="xidmet-destleri" className="py-8 sm:py-10">
       <div className="site-container">
         <div className="relative overflow-hidden rounded-[28px] bg-gradient-to-br from-violet-600 via-fuchsia-700 to-rose-700 p-4 shadow-xl shadow-fuchsia-900/20 dark:from-[#26103F] dark:via-[#3A0B38] dark:to-[#3D0B22] sm:p-6">
           <div className="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full bg-white/10 blur-3xl" />
           <div className="pointer-events-none absolute -bottom-24 -left-10 h-64 w-64 rounded-full bg-fuchsia-300/15 blur-3xl" />
 
-          <div className="relative mb-5 flex flex-wrap items-center gap-x-4 gap-y-3">
-            <h2 className="flex items-center gap-2 text-lg font-black tracking-tight text-white sm:text-xl">
+          {/* Rəng `style`-dadır: açıq tema `.text-white`-ı tündə çevirir, panel isə həmişə rənglidir. */}
+          <div className="relative mb-5 flex flex-wrap items-center gap-x-4 gap-y-3" style={{ color: "#ffffff" }}>
+            <h2 className="flex items-center gap-2 text-lg font-black tracking-tight sm:text-xl">
               <Layers className="h-5 w-5 shrink-0 text-amber-300" />
               Sərfəli xidmət dəstləri
             </h2>
-            <p className="text-sm font-medium text-white/70">
+            <p className="text-sm font-medium opacity-80">
               Bir neçə abunəlik — bir qiymətə
             </p>
 
@@ -54,7 +55,7 @@ export default function HomeServiceBundles({
                 type="button"
                 onClick={() => scrollBy(-1)}
                 aria-label="Geri sürüşdür"
-                className="grid h-9 w-9 place-items-center rounded-full bg-white/15 text-white transition hover:bg-white/25"
+                className="grid h-9 w-9 place-items-center rounded-full bg-white/15 transition hover:bg-white/25"
               >
                 <ChevronLeft className="h-5 w-5" />
               </button>
@@ -62,7 +63,7 @@ export default function HomeServiceBundles({
                 type="button"
                 onClick={() => scrollBy(1)}
                 aria-label="İrəli sürüşdür"
-                className="grid h-9 w-9 place-items-center rounded-full bg-white/15 text-white transition hover:bg-white/25"
+                className="grid h-9 w-9 place-items-center rounded-full bg-white/15 transition hover:bg-white/25"
               >
                 <ChevronRight className="h-5 w-5" />
               </button>

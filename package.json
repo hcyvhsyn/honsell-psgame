@@ -19,6 +19,7 @@
     "test:netflix": "tsx scripts/netflixScope.test.ts",
     "test:streamingstock": "tsx scripts/streamingStock.test.ts",
     "test:homeshowcase": "tsx scripts/homeShowcase.test.ts",
+    "test:homegiftcards": "tsx scripts/homeGiftCards.test.ts",
     "test:cartlimits": "tsx scripts/cartLimits.test.ts",
     "test:phoneauth": "tsx scripts/phoneAuth.test.ts",
     "test:gametitle": "tsx scripts/gameTitle.test.ts",

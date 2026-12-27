@@ -64,7 +64,6 @@
 .durationTop svg { color: var(--sp-accent); }
 .durationPrice { font-size: 24px; font-weight: 650; letter-spacing: -.7px; font-variant-numeric: tabular-nums; }
 .durationPrice small { font-size: 15px; font-weight: 450; }
-.durationCaption { color: var(--sp-muted); font-size: 11px; }
 .discount { position: absolute; top: -8px; right: 11px; border: 1px solid var(--sp-border); border-radius: 5px; background: var(--sp-soft); color: var(--sp-accent); padding: 2px 6px; font-size: 9px; font-weight: 600; }
 .nextStep { display: flow-root; }
 .nextStep > p { margin-left: 37px; color: var(--sp-muted); font-size: 12px; line-height: 1.8; }
@@ -229,10 +228,9 @@
   .durations:has(> :only-child) { grid-template-columns: 1fr; }
   .durations:has(> :only-child) .duration { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 7px 14px; }
   .durations:has(> :only-child) .durationTop { grid-row: span 2; justify-content: flex-start; }
-  .durations:has(> :only-child) .durationPrice, .durations:has(> :only-child) .durationCaption { text-align: right; }
+  .durations:has(> :only-child) .durationPrice { text-align: right; }
   .duration { padding: 13px; }
   .durationPrice { font-size: 23px; }
-  .durationCaption { font-size: 10px; }
   .nextStep > p { margin-left: 32px; font-size: 11px; }
   .summary { display: block; border-radius: 18px; }
   .player { display: none; }

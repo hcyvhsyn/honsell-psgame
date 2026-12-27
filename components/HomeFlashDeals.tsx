@@ -92,7 +92,7 @@ export default function HomeFlashDeals({ deals }: { deals: FlashDealCard[] }) {
   };
 
   return (
-    <section id="fursetler" className="py-10 sm:py-12">
+    <section id="fursetler" className="py-8 sm:py-10">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="relative overflow-hidden rounded-[28px] bg-gradient-to-br from-violet-600 via-violet-700 to-fuchsia-700 p-4 shadow-xl shadow-violet-900/20 dark:from-[#3B1080] dark:via-[#2A0B5E] dark:to-[#43106B] sm:p-6">
           {/* Dekorativ işıq — panelin künclərini "yastı" görünməkdən çıxarır */}
@@ -100,8 +100,9 @@ export default function HomeFlashDeals({ deals }: { deals: FlashDealCard[] }) {
           <div className="pointer-events-none absolute -bottom-24 -left-10 h-64 w-64 rounded-full bg-fuchsia-400/15 blur-3xl" />
 
           {/* ─── Başlıq: ad + geri sayım + hamısına bax ─────────────────────── */}
-          <div className="relative mb-5 flex flex-wrap items-center gap-x-4 gap-y-3">
-            <h2 className="flex items-center gap-2 text-lg font-black tracking-tight text-white sm:text-xl">
+          {/* Rəng `style`-dadır: açıq tema `.text-white`-ı tündə çevirir, panel isə həmişə bənövşəyidir. */}
+          <div className="relative mb-5 flex flex-wrap items-center gap-x-4 gap-y-3" style={{ color: "#ffffff" }}>
+            <h2 className="flex items-center gap-2 text-lg font-black tracking-tight sm:text-xl">
               <Zap className="h-5 w-5 shrink-0 fill-amber-300 text-amber-300" />
               Fürsətləri qaçırma
             </h2>
@@ -124,7 +125,7 @@ export default function HomeFlashDeals({ deals }: { deals: FlashDealCard[] }) {
                   type="button"
                   onClick={() => scrollBy(-1)}
                   aria-label="Geri sürüşdür"
-                  className="grid h-9 w-9 place-items-center rounded-full bg-white/15 text-white transition hover:bg-white/25"
+                  className="grid h-9 w-9 place-items-center rounded-full bg-white/15 transition hover:bg-white/25"
                 >
                   <ChevronLeft className="h-5 w-5" />
                 </button>
@@ -132,14 +133,14 @@ export default function HomeFlashDeals({ deals }: { deals: FlashDealCard[] }) {
                   type="button"
                   onClick={() => scrollBy(1)}
                   aria-label="İrəli sürüşdür"
-                  className="grid h-9 w-9 place-items-center rounded-full bg-white/15 text-white transition hover:bg-white/25"
+                  className="grid h-9 w-9 place-items-center rounded-full bg-white/15 transition hover:bg-white/25"
                 >
                   <ChevronRight className="h-5 w-5" />
                 </button>
               </div>
               <Link
                 href="/endirimler"
-                className="text-sm font-bold text-white underline underline-offset-4 transition hover:text-amber-200"
+                className="text-sm font-bold underline underline-offset-4 transition hover:opacity-80"
               >
                 Hamısına bax
               </Link>
@@ -170,7 +171,7 @@ function DigitPair({ value }: { value: number | null }) {
         <span
           key={i}
           suppressHydrationWarning
-          className="grid h-8 w-6 place-items-center rounded-md bg-white/20 text-sm font-black tabular-nums text-white shadow-inner sm:h-9 sm:w-7 sm:text-base"
+          className="grid h-8 w-6 place-items-center rounded-md bg-white/20 text-sm font-black tabular-nums shadow-inner sm:h-9 sm:w-7 sm:text-base"
         >
           {ch}
         </span>
@@ -180,7 +181,7 @@ function DigitPair({ value }: { value: number | null }) {
 }
 
 function Separator() {
-  return <span className="px-0.5 text-sm font-black text-white/60">:</span>;
+  return <span className="px-0.5 text-sm font-black opacity-60">:</span>;
 }
 
 function FlashDealTile({ deal, now }: { deal: FlashDealCard; now: number | null }) {
@@ -238,7 +239,7 @@ function FlashDealTile({ deal, now }: { deal: FlashDealCard; now: number | null 
             <span className="tabular-nums" suppressHydrationWarning>
               {remaining
                 ? remaining.days > 0
-                  ? `${remaining.days} GÜN ${pad(remaining.hours)}:${pad(remaining.minutes)}:${pad(remaining.seconds)}`
+                  ? `${remaining.days} gün ${pad(remaining.hours)}:${pad(remaining.minutes)}:${pad(remaining.seconds)}`
                   : `${pad(remaining.hours)}:${pad(remaining.minutes)}:${pad(remaining.seconds)}`
                 : "--:--:--"}
             </span>
@@ -257,11 +258,6 @@ function FlashDealTile({ deal, now }: { deal: FlashDealCard; now: number | null 
             <span className="text-xl font-black tracking-tight text-rose-600 tabular-nums dark:text-rose-400">
               {deal.finalAzn.toFixed(2)}₼
             </span>
-            {deal.discountPct != null && (
-              <span className="rounded-md bg-rose-500 px-1.5 py-0.5 text-[11px] font-black text-white">
-                -%{deal.discountPct}
-              </span>
-            )}
           </div>
           <InstallmentHint priceAzn={deal.finalAzn} variant="card" className="mt-1" />
 

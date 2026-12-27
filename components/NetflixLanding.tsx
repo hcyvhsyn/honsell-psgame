@@ -1,30 +1,16 @@
 import Link from "next/link";
-import {
-  ArrowDown,
-  ArrowRight,
-  Check,
-  CreditCard,
-  KeyRound,
-  ListChecks,
-  Lock,
-  Mail,
-  PlayCircle,
-  Smile,
-  Tv,
-  UserRound,
-  X,
-} from "lucide-react";
-import type { ShowcaseBrand, ShowcaseGroup } from "@/lib/homeSubscriptionShowcase";
-import { NETFLIX_ACCOUNT_STORE_PATH } from "@/lib/homeSubscriptionShowcase";
+import { ArrowDown, ArrowRight, Check, KeyRound, Lock, Mail, Smile } from "lucide-react";
+import { NETFLIX_ACCOUNT_STORE_PATH, type ShowcaseBrand } from "@/lib/homeSubscriptionShowcase";
+import { showcaseGiftCards, type GiftCardProduct } from "@/lib/homeGiftCards";
 import { NETFLIX_STORE_PATH } from "@/lib/storeScope";
+import GiftCardShelf from "./GiftCardShelf";
 import HomePlanGuide from "./HomePlanGuide";
-import { BRAND_MARK, PlanGroup } from "./ShowcasePlanCards";
 
 /**
- * `/streaming/netflix` (seçim addımı, `?secim=` yoxdur). Əvvəl iki mətn kartı idi və müştəri "otaq" ilə
- * "öz hesab"ın fərqini başa düşmürdü (2026-11). İndi: iki yol şəkillə ([ProfilesArt] — Netflix-in "Kim
- * izləyir?" ekranı, [OwnAccountArt] — plan öz hesabına), bütün planlar ana səhifə kartları ilə, müqayisə
- * cədvəli və addımlar. Data ana səhifə vitrini ilə eynidir (`buildNetflixShowcase`) — qiymət, link, kart.
+ * `/streaming/netflix` (seçim addımı, `?secim=` yoxdur): iki yol şəkillə ([ProfilesArt] — Netflix-in "Kim
+ * izləyir?" ekranı, [OwnAccountArt] — plan öz hesabına), altında bütün aktiv paketlər hədiyyə kartı kimi
+ * (ana səhifə ilə eyni kart və linklər) və fərq modalı. Müqayisə cədvəli, addımlar və "ayda X ₼-dan"
+ * 2026-12-də çıxarılıb (sahibin qərarı) — geri qaytarma.
  *
  * ⚠️ İllüstrasiyaların rəngləri `style`-dadır: açıq temada `globals.css` `.text-white`-ı tündə çevirir,
  * şəkil isə həmişə tünd qalmalıdır. Mətndəki faktlar `StreamingPlanPicker` şərtləri və
@@ -32,303 +18,82 @@ import { BRAND_MARK, PlanGroup } from "./ShowcasePlanCards";
  */
 
 const WHITE = "#ffffff";
-const fmt = (azn: number) => azn.toFixed(2);
 
-function groupFrom(group: ShowcaseGroup | undefined): number | null {
-  const offers = group?.rows.flatMap((r) => r.offers) ?? [];
-  return offers.length ? Math.min(...offers.map((o) => o.perMonthAzn)) : null;
-}
-
-function uniq(values: string[]): string[] {
-  return Array.from(new Set(values));
-}
-
-export default function NetflixLanding({ brand }: { brand: ShowcaseBrand }) {
-  const otaq = brand.groups.find((g) => g.key === "otaq");
+export default function NetflixLanding({ brand, products }: { brand: ShowcaseBrand; products: GiftCardProduct[] }) {
   const hesab = brand.groups.find((g) => g.key === "hesab");
-  const otaqFrom = groupFrom(otaq);
-  const hesabFrom = groupFrom(hesab);
-  const allMonths = brand.groups.flatMap((g) => g.rows.flatMap((r) => r.offers.map((o) => o.months)));
-  const minMonths = Math.min(...allMonths);
-  const maxMonths = Math.max(...allMonths);
-
-  // Otaq planları: TV-siz (Yanımda) və TV-li (Evimdə, VIP) — adlar qapaqdakı `headline`-dır.
-  const otaqTvLess = uniq(
-    (otaq?.rows ?? []).filter((r) => r.visual.devices.some((d) => d.key === "tv" && !d.allowed)).map((r) => r.visual.headline),
-  );
-  const otaqTv = uniq(
-    (otaq?.rows ?? []).filter((r) => r.visual.devices.some((d) => d.key === "tv" && d.allowed)).map((r) => r.visual.headline),
-  );
-  // Hesab planları: "Basic 720p · Standart 1080p · Premium 4K" — yalnız satılanlar.
-  const hesabTiers = uniq((hesab?.rows ?? []).map((r) => `${r.title} ${r.visual.headline}`));
-  const hesabQualities = uniq((hesab?.rows ?? []).map((r) => r.visual.headline));
-  const otaqCheaper = otaqFrom != null && hesabFrom != null && otaqFrom < hesabFrom;
+  // Otaq birinci: telefonda da ilk lent olur.
+  const groups = ["otaq", "hesab"].flatMap((key) => {
+    const group = brand.groups.find((g) => g.key === key);
+    const cards = group && showcaseGiftCards({ ...brand, groups: [group] }, products);
+    return group && cards ? [{ ...cards, key, label: group.title }] : [];
+  });
 
   const choices = [
-    otaq && otaqFrom != null
-      ? {
-          key: "otaq",
-          art: <ProfilesArt />,
-          tag: otaqCheaper ? "Ən sərfəli yol" : null,
-          title: "Bizim hesabda sənə aid otaq",
-          lead: "Hesab bizimdir — ondan sənə ayrıca profil (otaq) veririk. Netflix hesabın olmasa da olar.",
-          points: [
-            "Mail, şifrə və PIN-i biz göndəririk",
-            "4K Ultra HD keyfiyyət",
-            "Otağının adını və PIN-ini özün dəyişə bilərsən",
-            otaqTvLess.length && otaqTv.length
-              ? `${otaqTvLess.join(", ")} — TV-siz; ${otaqTv.join(", ")} — TV ilə`
-              : "Hər nəfərə ayrıca otaq",
-          ],
-          from: otaqFrom,
-          href: `${NETFLIX_STORE_PATH}?secim=kabinet`,
-          cta: "Otaq seç",
-        }
-      : null,
-    hesab && hesabFrom != null
-      ? {
-          key: "hesab",
-          art: <OwnAccountArt plan={hesab.rows[hesab.rows.length - 1]?.title ?? "Premium"} />,
-          tag: null,
-          title: "Öz hesabına plan",
-          lead: "Plan sənin Netflix hesabına aktivləşir — profillərin, siyahın və baxış tarixçən yerində qalır.",
-          points: [
-            "Alışda hesabının e-poçtunu və şifrəsini yazırsan",
-            hesabTiers.join(" · "),
-            "Netflix qaydası: hesab bir ev üçündür",
-            "Azərbaycanda yaşayanlar üçün uyğundur",
-          ],
-          from: hesabFrom,
-          href: NETFLIX_ACCOUNT_STORE_PATH,
-          cta: "Plan seç",
-        }
-      : null,
-  ].filter((c): c is NonNullable<typeof c> => c !== null);
-
-  const facts = [
-    `Ayda ${fmt(brand.fromPerMonthAzn)} ₼-dan`,
-    minMonths === maxMonths ? `${minMonths} ay` : `${minMonths} aydan ${maxMonths} aya`,
-    ...(otaq ? ["Otaqda 4K Ultra HD"] : []),
-  ];
-
-  const compare: Array<{ label: string; otaq: Cell; hesab: Cell }> = [
-    { label: "Hesab kimindir?", otaq: "Bizim (Premium hesab)", hesab: "Sənin" },
     {
-      label: "Səndən nə lazımdır?",
-      otaq: "Heç nə — mail, şifrə və PIN-i biz göndəririk",
-      hesab: "Hesabının e-poçtu və şifrəsi",
+      key: "otaq",
+      art: <ProfilesArt />,
+      title: "Bizim hesabda sənə aid otaq",
+      points: ["Netflix hesabın olmasa da olar", "Mail, şifrə və PIN-i biz göndəririk"],
+      href: `${NETFLIX_STORE_PATH}?secim=kabinet`,
+      cta: "Otaq seç",
     },
-    { label: "Keyfiyyət", otaq: "4K Ultra HD", hesab: `Plana görə: ${hesabQualities.join(" / ")}` },
     {
-      label: "TV-də izləmək",
-      otaq: otaqTvLess.length && otaqTv.length ? `${otaqTv.join(", ")} — bəli; ${otaqTvLess.join(", ")} — yox` : "Plana görə",
-      hesab: true,
+      key: "hesab",
+      art: <OwnAccountArt plan={hesab?.rows[hesab.rows.length - 1]?.title ?? "Premium"} />,
+      title: "Öz hesabına plan",
+      points: ["Profillərin və baxış tarixçən yerində qalır", "Alışda e-poçtunu və şifrəni yazırsan"],
+      href: NETFLIX_ACCOUNT_STORE_PATH,
+      cta: "Plan seç",
     },
-    { label: "Neçə nəfər?", otaq: "Hər nəfərə ayrıca otaq", hesab: "Bir ev daxilində, plana görə" },
-    {
-      label: "Qiymət",
-      otaq: otaqFrom != null ? `Ayda ${fmt(otaqFrom)} ₼-dan` : "—",
-      hesab: hesabFrom != null ? `Ayda ${fmt(hesabFrom)} ₼-dan` : "—",
-    },
-  ];
-
-  const steps = [
-    {
-      Icon: ListChecks,
-      title: "Planı seç",
-      body: "Otaq və ya öz hesabın, sonra neçə nəfər və neçə ay.",
-    },
-    { Icon: CreditCard, title: "Ödənişi et", body: "Səbətdə kartla və ya balansınla ödə." },
-    {
-      Icon: PlayCircle,
-      title: "İzləməyə başla",
-      body: "Otaqda mail, şifrə və PIN-i sənə göndəririk; öz hesabında plan hesabına aktivləşir.",
-    },
-  ];
+  ].filter((c) => groups.some((g) => g.key === c.key));
 
   return (
     // Eni səhifə konteyneridir (navbar/footer ilə eyni kənar) — burada max-w VERMƏ.
-    <div className="space-y-12 sm:space-y-16">
-      {/* ── Başlıq ─────────────────────────────────────────────── */}
-      <header className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
-        <div className="flex items-start gap-4">
-          {/* eslint-disable-next-line @next/next/no-img-element -- 1 KB webp */}
-          <img
-            src={BRAND_MARK.netflix.src}
-            alt=""
-            width={64}
-            height={64}
-            decoding="async"
-            className="h-14 w-14 shrink-0 rounded-2xl sm:h-16 sm:w-16"
-          />
-          <div className="min-w-0">
-            <h2 className="text-3xl font-black leading-tight tracking-tight text-white sm:text-4xl">
-              Netflix-i necə istəyirsən?
-            </h2>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-zinc-400 sm:text-base">
-              İki yol var: <span className="font-bold text-zinc-200">bizim hesabda sənə aid otaq</span> və ya{" "}
-              <span className="font-bold text-zinc-200">plan öz Netflix hesabına</span>. Fərqi aşağıda şəkillə
-              göstərmişik.
-            </p>
-          </div>
-        </div>
-        <ul className="flex flex-wrap gap-2">
-          {facts.map((f) => (
-            <li
-              key={f}
-              className="rounded-full border border-zinc-800 bg-zinc-900/60 px-3 py-1.5 text-xs font-bold text-zinc-200"
-            >
-              {f}
-            </li>
-          ))}
-        </ul>
-      </header>
-
-      {/* ── İki yol ───────────────────────────────────────────── */}
-      <section aria-label="İki yol" className={`grid gap-4 ${choices.length > 1 ? "md:grid-cols-2" : ""}`}>
-        {choices.map((c, i) => (
-          <article
-            key={c.key}
-            className="group flex flex-col overflow-hidden rounded-3xl border border-zinc-800 bg-zinc-900/60 transition hover:border-violet-400/60"
-          >
-            <div className="relative h-52 sm:h-60">
-              {c.art}
-              <span className="absolute left-3 top-3 rounded-full border border-white/10 bg-zinc-950/85 px-2.5 py-1 text-[11px] font-black text-white">
-                {i + 1}-ci yol
-              </span>
-              {c.tag && (
-                <span
-                  className="absolute right-3 top-3 rounded-full px-2.5 py-1 text-[11px] font-black"
-                  style={{ background: "#10b981", color: WHITE }}
-                >
-                  {c.tag}
-                </span>
-              )}
-            </div>
-            <div className="flex flex-1 flex-col p-5 sm:p-6">
-              <h3 className="text-xl font-black leading-tight text-white sm:text-2xl">{c.title}</h3>
-              <p className="mt-2 text-sm leading-6 text-zinc-400">{c.lead}</p>
-              <ul className="mt-4 flex-1 space-y-2.5">
-                {c.points.map((point) => (
-                  <li key={point} className="flex items-start gap-2 text-sm font-medium text-zinc-200">
-                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500 dark:text-emerald-400" aria-hidden />
-                    {point}
-                  </li>
-                ))}
-              </ul>
-              <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-zinc-800 pt-4">
-                <span className="text-sm text-zinc-400">
-                  Ayda <span className="text-xl font-black tabular-nums text-white">{fmt(c.from)} ₼</span>-dan
-                </span>
-                <Link
-                  href={c.href}
-                  className="inline-flex h-11 items-center gap-2 rounded-full bg-violet-600 px-5 text-sm font-black text-white transition hover:bg-violet-500"
-                >
-                  {c.cta}
-                  <ArrowRight className="h-4 w-4 transition group-hover:translate-x-0.5" />
-                </Link>
-              </div>
-            </div>
-          </article>
-        ))}
-      </section>
-
-      {/* ── Bütün planlar ─────────────────────────────────────── */}
-      <section id="planlar" aria-labelledby="planlar-basliq" className="scroll-mt-24">
-        <h2 id="planlar-basliq" className="text-2xl font-black tracking-tight text-white sm:text-3xl">
-          Bütün planlar
+    <div className="space-y-10 sm:space-y-12">
+      <section aria-labelledby="netflix-basliq">
+        <h2 id="netflix-basliq" className="text-3xl font-black tracking-tight text-white sm:text-4xl">
+          Netflix
         </h2>
-        <p className="mt-1 text-sm text-zinc-500">Karta toxun — plan seçili açılır, müddəti orada dəyişirsən.</p>
-        {brand.guide && <HomePlanGuide guide={brand.guide} />}
-        <div className="mt-6 space-y-8">
-          {[otaq, hesab]
-            .filter((g): g is ShowcaseGroup => Boolean(g))
-            .map((group) => (
-              <PlanGroup key={group.key} brand="netflix" brandTitle={brand.title} group={group} />
-            ))}
-        </div>
-      </section>
-
-      {/* ── Müqayisə ──────────────────────────────────────────── */}
-      {otaq && hesab && (
-        <section aria-labelledby="ferq-basliq">
-          <h2 id="ferq-basliq" className="text-2xl font-black tracking-tight text-white sm:text-3xl">
-            Fərq bir baxışda
-          </h2>
-          <div className="mt-5 overflow-hidden rounded-3xl border border-zinc-800 bg-zinc-900/60">
-            <div className="grid grid-cols-2 border-b border-zinc-800 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,1fr)]">
-              <span className="hidden sm:block" />
-              <ColumnHead Icon={UserRound} title="Sənə aid otaq" />
-              <ColumnHead Icon={KeyRound} title="Öz hesabına plan" />
-            </div>
-            {compare.map((row) => (
-              <div
-                key={row.label}
-                className="grid grid-cols-2 border-b border-zinc-800 last:border-b-0 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,1fr)]"
+        {/* Tək yol satılırsa seçim yoxdur — birbaşa paketlər. */}
+        {choices.length > 1 && (
+          <div className="mt-6 grid gap-4 md:grid-cols-2">
+            {choices.map((c) => (
+              <Link
+                key={c.key}
+                href={c.href}
+                className="group flex flex-col overflow-hidden rounded-3xl border border-zinc-800 bg-zinc-900/60 transition hover:border-violet-400/60"
               >
-                <p className="col-span-2 px-4 pt-3 text-xs font-bold text-zinc-500 sm:col-span-1 sm:py-4 sm:text-sm">
-                  {row.label}
-                </p>
-                <CompareCell value={row.otaq} />
-                <CompareCell value={row.hesab} />
-              </div>
+                <div className="h-52 sm:h-56">{c.art}</div>
+                <div className="flex flex-1 flex-col p-5 sm:p-6">
+                  <h3 className="text-xl font-black leading-tight text-white">{c.title}</h3>
+                  <ul className="mt-3 flex-1 space-y-2">
+                    {c.points.map((point) => (
+                      <li key={point} className="flex items-start gap-2 text-sm font-medium text-zinc-200">
+                        <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500 dark:text-emerald-400" aria-hidden />
+                        {point}
+                      </li>
+                    ))}
+                  </ul>
+                  <span className="mt-5 inline-flex items-center gap-1.5 text-sm font-black text-violet-700 dark:text-violet-300">
+                    {c.cta}
+                    <ArrowRight className="h-4 w-4 transition group-hover:translate-x-0.5" />
+                  </span>
+                </div>
+              </Link>
             ))}
           </div>
-        </section>
-      )}
+        )}
+      </section>
 
-      {/* ── Addımlar ──────────────────────────────────────────── */}
-      <section aria-labelledby="addimlar-basliq">
-        <h2 id="addimlar-basliq" className="text-2xl font-black tracking-tight text-white sm:text-3xl">
-          Necə alınır?
+      <section id="planlar" aria-labelledby="planlar-basliq" className="scroll-mt-24">
+        <h2 id="planlar-basliq" className="mb-5 text-2xl font-black tracking-tight text-white">
+          Bütün paketlər
         </h2>
-        <ol className="mt-5 grid gap-3 sm:grid-cols-3">
-          {steps.map(({ Icon, title, body }, i) => (
-            <li key={title} className="flex gap-3 rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4">
-              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-violet-500/15 text-violet-700 dark:text-violet-300">
-                <Icon className="h-5 w-5" aria-hidden />
-              </span>
-              <span className="min-w-0">
-                <span className="block text-sm font-black text-white">
-                  {i + 1}. {title}
-                </span>
-                <span className="mt-1 block text-sm leading-6 text-zinc-400">{body}</span>
-              </span>
-            </li>
-          ))}
-        </ol>
+        <GiftCardShelf groups={groups} />
+        {brand.guide && <HomePlanGuide guide={brand.guide} />}
       </section>
     </div>
   );
-}
-
-type Cell = string | boolean;
-
-function ColumnHead({ Icon, title }: { Icon: typeof Tv; title: string }) {
-  return (
-    <p className="flex items-center gap-2 px-4 py-3 text-sm font-black text-white sm:py-4">
-      <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-violet-500/15 text-violet-700 dark:text-violet-300">
-        <Icon className="h-4 w-4" aria-hidden />
-      </span>
-      {title}
-    </p>
-  );
-}
-
-function CompareCell({ value }: { value: Cell }) {
-  if (typeof value === "boolean") {
-    return (
-      <p className="flex items-center gap-1.5 px-4 pb-3 pt-1 text-sm font-semibold text-zinc-200 sm:py-4">
-        {value ? (
-          <Check className="h-4 w-4 text-emerald-500 dark:text-emerald-400" aria-hidden />
-        ) : (
-          <X className="h-4 w-4 text-rose-500" aria-hidden />
-        )}
-        {value ? "Bəli" : "Xeyr"}
-      </p>
-    );
-  }
-  return <p className="px-4 pb-3 pt-1 text-sm font-semibold leading-6 text-zinc-200 sm:py-4">{value}</p>;
 }
 
 /** Netflix-in "Kim izləyir?" ekranı: başqalarının otağı PIN-li, biri — sənin. */

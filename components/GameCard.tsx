@@ -396,7 +396,7 @@ export default function GameCard({
           <button
             type="button"
             onClick={() => (inCart ? remove(game.id) : add(cartPayload))}
-            title={inCart ? "Səbətdən sil" : "Səbətə əlavə et"}
+            title={inCart ? "Səbətdən sil" : "Səbətə at"}
             className={`mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-semibold transition-all duration-200 sm:gap-2 sm:py-3 sm:text-sm ${
               inCart
                 ? "border border-rose-500/30 bg-rose-500/10 text-rose-600 hover:bg-rose-500/20 dark:text-rose-300"
@@ -408,7 +408,7 @@ export default function GameCard({
             ) : (
               <Plus className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
             )}
-            <span className="truncate">{inCart ? "Səbətdədir" : "Səbətə əlavə et"}</span>
+            <span className="truncate">{inCart ? "Səbətdədir" : "Səbətə at"}</span>
           </button>
         </div>
       </div>

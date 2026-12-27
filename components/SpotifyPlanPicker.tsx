@@ -152,7 +152,6 @@ function SpotifyPlanSelection({ products, service, initialProductId }: Props & {
                     <input className={styles.radio} type="radio" name="spotify-duration" value={item.product.id} checked={active} onChange={() => setSelectedId(item.product.id)} />
                     <span className={styles.durationTop}><strong>{duration(item.months)}</strong>{active && <Check size={14} aria-hidden="true" />}</span>
                     <span className={styles.durationPrice}>{money(item.product.priceAznCents)} <small>₼</small></span>
-                    <span className={styles.durationCaption}>{item.months ? `Ayda ${money(item.product.priceAznCents / item.months)} ₼` : "Ümumi qiymət"}</span>
                     {discount > 0 && <span className={styles.discount}>−{discount}%</span>}
                   </label>
                 );
@@ -179,7 +178,7 @@ function SpotifyPlanSelection({ products, service, initialProductId }: Props & {
             <div className={styles.priceBlock}>
               <span className={styles.priceLabel}>Yekun ödəniş{selected.originalCents && <small>{money(selected.originalCents - product.priceAznCents)} ₼ qənaət</small>}</span>
               <p className={styles.total}><strong>{money(product.priceAznCents)} <span>₼</span></strong>{selected.originalCents && <del>{money(selected.originalCents)} ₼</del>}</p>
-              <p className={styles.monthly}>{months ? `Ayda ${money(product.priceAznCents / months)} ₼ · ${months} ay üçün birdəfəlik ödəniş` : "Seçilmiş paket üçün ümumi ödəniş"}</p>
+              <p className={styles.monthly}>{months ? `${months} ay üçün birdəfəlik ödəniş` : "Seçilmiş paket üçün ümumi ödəniş"}</p>
               {product.renewalAznCents != null && <p className={styles.renewal}>Aktiv abunəçilər üçün uzatma: {money(product.renewalAznCents)} ₼</p>}
             </div>
             <div className={styles.desktopAction}>{purchaseAction}<p>{inCart ? "Seçdiyin paket səbətə əlavə olunub." : "Sonra hesab məlumatlarını daxil edəcəksən."}</p></div>

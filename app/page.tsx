@@ -3,17 +3,13 @@ import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { computeDisplayPrice, getSettings } from "@/lib/pricing";
 import { serviceProductLabel } from "@/lib/serviceProductLabel";
-import {
-  LANDING_SERVICE_TYPES,
-  LANDING_SERVICE_ORDER,
-  isHiddenFromLanding,
-  landingServiceRequiresAccount,
-} from "@/lib/landingServices";
+import { LANDING_SERVICE_TYPES } from "@/lib/landingServices";
 import SiteHeaderServer from "@/components/SiteHeaderServer";
 import SiteFooter from "@/components/SiteFooter";
 import HomeBannerSlider from "@/components/HomeBannerSlider";
 import SecretSantaButton from "@/components/SecretSantaButton";
-import HomeProductMatrix, { type HomeProductMatrixItem } from "@/components/HomeProductMatrix";
+import GiftCardShelf from "@/components/GiftCardShelf";
+import HomePlanGuide from "@/components/HomePlanGuide";
 import HomeScrollTuning from "@/components/HomeScrollTuning";
 import ScrollAnimationManager from "@/components/ScrollAnimationManager";
 import HomeTrustBar from "@/components/HomeTrustBar";
@@ -21,14 +17,10 @@ import HomeFlashDeals, { type FlashDealCard } from "@/components/HomeFlashDeals"
 import HomeServiceBundles from "@/components/HomeServiceBundles";
 import { loadActiveServiceBundles } from "@/lib/serviceBundles";
 import HomeTestimonials from "@/components/HomeTestimonials";
-import HomeSubscriptionShowcase from "@/components/HomeSubscriptionShowcase";
 import HomeFilmsShowcase from "@/components/HomeFilmsShowcase";
 import { loadHomeFilms } from "@/lib/homeFilmsData";
-import {
-  buildHomeSubscriptionShowcase,
-  isShowcaseSpotifyProduct,
-  type ShowcaseBrand,
-} from "@/lib/homeSubscriptionShowcase";
+import { buildNetflixShowcase, type ShowcaseGuide } from "@/lib/homeSubscriptionShowcase";
+import { buildGiftCardGroups, type GiftCardGroup } from "@/lib/homeGiftCards";
 import { HeroMotionOverlay } from "@/components/MarketingUI";
 import { ArrowRight } from "lucide-react";
 import FaqAccordion from "@/components/FaqAccordion";
@@ -39,27 +31,13 @@ import type { GameCustomPricing } from "@/lib/gameMargin";
 import { POPULARITY_JOINS_SQL, POPULARITY_ORDER_BY_SQL } from "@/lib/popularity";
 import { Prisma as PrismaSql } from "@/lib/generated/prisma/client";
 import { SITE_URL, SITE_NAME, SITE_DESCRIPTION } from "@/lib/site";
-import {
-  STREAMING_SERVICE_META,
-  STREAMING_SERVICE_LABELS,
-  type StreamingService,
-} from "@/lib/streamingCart";
-import {
-  PLATFORM_CATEGORY_LABELS,
-  readPlatformMeta,
-} from "@/lib/platformSubscriptions";
 import { gameDetailHref } from "@/lib/gameSlug";
 import { displayGameTitle } from "@/lib/gameTitle";
 import { applyFlashDeal, effectiveFlashDealEnd } from "@/lib/flashDeals";
 import {
-  NETFLIX_STORE_PATH,
-  PLAYSTATION_ONLY,
-  isNetflixProduct,
   isOpenStorePath,
   isSellableGameStore,
   isSellableServiceProduct,
-  isSpotifyMusicBrand,
-  isStoreSellableStreaming,
   sellableGameWhere,
   sellableServiceWhere,
 } from "@/lib/storeScope";
@@ -68,15 +46,21 @@ import { NETFLIX_GROUP_CODE } from "@/lib/streamingAccess";
 
 export const revalidate = 1800;
 
+/** Birinci cavab satılan xidmətlərin öz siyahısından qurulur — satışda olmayan ad yazılmasın. */
+function homeFaqs(serviceLabels: string[]) {
+  return [
+    {
+      id: "home-products",
+      question: "Hansı məhsulları ala bilərəm?",
+      answer:
+        "PlayStation oyunları, Türkiyə PSN hədiyyə kartları, TR PSN hesabının açılması" +
+        (serviceLabels.length ? ` və abunəliklər: ${serviceLabels.join(", ")}.` : "."),
+    },
+    ...HOME_FAQS,
+  ];
+}
+
 const HOME_FAQS = [
-  {
-    id: "home-products",
-    question: "Hansı məhsulları ala bilərəm?",
-    answer:
-      PLAYSTATION_ONLY
-        ? "PlayStation oyunları, PS Plus, EA Play, Türkiyə PSN gift card-ları, TR PSN hesabının açılması, Spotify Premium və Netflix abunəlikləri."
-        : "PlayStation oyunları, PS Plus, gift card, streaming, musiqi və iş platformaları bir yerdədir.",
-  },
   {
     id: "home-delivery",
     question: "Sifariş nə qədər vaxta tamamlanır?",
@@ -87,7 +71,7 @@ const HOME_FAQS = [
     id: "home-payment",
     question: "Ödəniş və balans necə işləyir?",
     answer:
-      "Balansını artırıb məhsulu səbətdən ala bilərsən. Uğurlu ödənişdən sonra sifariş profilində görünür.",
+      "Səbətdə kartla və ya hesab balansınla ödəyirsən. Uğurlu ödənişdən sonra sifariş profilində görünür.",
   },
   {
     id: "home-support",
@@ -107,226 +91,33 @@ const GAME_QUICK_LINKS = [
   { href: "/hesab-acma", label: "TR PSN hesabı" },
 ];
 
-const SERVICE_TYPE_BADGES: Record<string, string> = {
-  PS_PLUS: "PS Plus",
-  EA_PLAY: "EA Play",
-  TRY_BALANCE: "Gift Card",
-  ACCOUNT_CREATION: "Hesab",
-  STREAMING: "Streaming",
-  PLATFORM: "Platforma",
-  PUBG_UC: "PUBG UC",
-  POINT_BLANK_TG: "Point Blank",
-  HONSELL_GIFT_CARD: "Gift Card",
-};
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
-function isStreamingService(value: string): value is StreamingService {
-  return value in STREAMING_SERVICE_META;
-}
-
-function serviceHref(type: string, metadata: unknown, title: string): string {
-  const meta = asRecord(metadata);
-
-  switch (type) {
-    case "PS_PLUS":
-      return "/ps-plus";
-    case "EA_PLAY":
-      return "/ea-play";
-    case "TRY_BALANCE":
-      return "/hediyye-kartlari";
-    case "ACCOUNT_CREATION":
-      return "/hesab-acma";
-    case "PUBG_UC":
-      return "/pubg-uc";
-    case "POINT_BLANK_TG":
-      return "/point-blank";
-    case "HONSELL_GIFT_CARD":
-      return "/hediyye-kartlari/honsell";
-    case "STREAMING": {
-      if (isNetflixProduct(type, meta)) return NETFLIX_STORE_PATH;
-      const service = String(meta?.service ?? "").toUpperCase();
-      if (isStreamingService(service)) {
-        const svc = STREAMING_SERVICE_META[service];
-        return svc.category === "MUSIC" ? `/music/${svc.slug}` : `/streaming/${svc.slug}`;
-      }
-      return "/streaming";
-    }
-    case "PLATFORM": {
-      const platform = readPlatformMeta(meta);
-      if (platform.category === "MUSIC" && platform.musicBrand === "YOUTUBE_PREMIUM") {
-        return "/music/youtube";
-      }
-      // Spotify çoxhesablı paketləri (Individual/Duo/Family) Spotify SEO səhifəsinə.
-      if (
-        platform.category === "MUSIC" &&
-        isSpotifyMusicBrand(meta?.musicBrand)
-      ) {
-        return "/music/spotify-premium";
-      }
-      if (platform.category === "WORK" && title.toLowerCase().includes("linkedin")) {
-        return "/work/linkedin-premium";
-      }
-      if (platform.category === "WORK") return "/work";
-      return "/music";
-    }
-    default:
-      return "/oyunlar";
-  }
-}
-
-function serviceSubtitle(type: string, metadata: unknown, description: string | null): string {
-  if (description?.trim()) return description.trim();
-  const meta = asRecord(metadata);
-
-  if (type === "STREAMING") {
-    const service = String(meta?.service ?? "").toUpperCase();
-    if (isStreamingService(service)) return STREAMING_SERVICE_META[service].tagline;
-    return "Film, serial və izləmə platformaları";
-  }
-
-  if (type === "PLATFORM") {
-    const platform = readPlatformMeta(meta);
-    return PLATFORM_CATEGORY_LABELS[platform.category];
-  }
-
-  if (type === "TRY_BALANCE") return "Türkiyə PSN balans kartları";
-  if (type === "ACCOUNT_CREATION") return "Türkiyə PSN hesabının hazırlanması";
-  if (type === "EA_PLAY") return "EA oyun kolleksiyası və abunəlik";
-  if (type === "PUBG_UC") return "PUBG Mobile üçün UC paketləri";
-  if (type === "POINT_BLANK_TG") return "Point Blank üçün TG paketləri";
-  // "Rəqəmsal məhsul" kimi heç nə deməyən doldurucu əvəzinə faydalı qeyd və ya boş.
-  if (type === "PS_PLUS") return "Türkiyə PSN hesabına aktivləşir";
-  return "";
-}
-
-function serviceBadge(type: string, metadata: unknown): string {
-  const meta = asRecord(metadata);
-  if (type === "STREAMING") {
-    const service = String(meta?.service ?? "").toUpperCase();
-    return service ? STREAMING_SERVICE_LABELS[service] ?? "Streaming" : "Streaming";
-  }
-  if (type === "PLATFORM") {
-    const platform = readPlatformMeta(meta);
-    return PLATFORM_CATEGORY_LABELS[platform.category].replace(" Platformaları", "");
-  }
-  return SERVICE_TYPE_BADGES[type] ?? "Məhsul";
-}
-
-async function fetchLandingProducts(): Promise<{
-  products: HomeProductMatrixItem[];
-  showcase: ShowcaseBrand[];
-}> {
-  const services = await prisma.serviceProduct.findMany({
-    where: {
-      isActive: true,
-      type: { in: [...LANDING_SERVICE_TYPES] },
-      ...sellableServiceWhere(),
-    },
-    orderBy: [{ sortOrder: "asc" }, { priceAznCents: "asc" }, { title: "asc" }],
-    select: {
-      id: true,
-      type: true,
-      title: true,
-      description: true,
-      imageUrl: true,
-      priceAznCents: true,
-      metadata: true,
-      sortOrder: true,
-    },
-  });
-
-  // Netflix və Spotify plan paketləri matrisdə deyil, öz vitrinlərindədir (hər plan × müddət
-  // ayrıca kart, `HomeSubscriptionShowcase`). Admin-dən satışa açılan streaming xidmətləri
-  // (HBO Max və s.) matrisdə tək "ayda X ₼-dan" kartıdır.
-  // ⚠️ Vitrinə `hideFromLanding` süzgəci TƏTBİQ ETMƏ — o, matrisin bayrağıdır (lib/homeSubscriptionShowcase.ts).
-  const netflixPlatform = await prisma.streamingPlatform
-    .findUnique({ where: { code: NETFLIX_GROUP_CODE }, select: { guideVideoUrl: true } })
-    .catch(() => null);
-  const showcase = buildHomeSubscriptionShowcase(services, {
-    netflix: { guideVideoUrl: netflixPlatform?.guideVideoUrl ?? null },
-  });
-  const streamingCards = await buildStreamingGroupCards(services);
-
-  const cards = services
-    .filter((service) => !isNetflixProduct(service.type, service.metadata))
-    .filter((service) => !isShowcaseSpotifyProduct(service.type, service.metadata))
-    .filter((service) => !isStoreSellableStreaming(service.type, service.metadata))
-    .filter((service) => !isHiddenFromLanding(service.metadata))
-    .sort((a, b) => {
-      const orderA = LANDING_SERVICE_ORDER.get(a.type) ?? 999;
-      const orderB = LANDING_SERVICE_ORDER.get(b.type) ?? 999;
-      return orderA - orderB || a.sortOrder - b.sortOrder || a.priceAznCents - b.priceAznCents;
-    })
-    // Ana səhifə HTML-ini yüngül saxlamaq üçün maks. 12 kart server-render olunur
-    // (əvvəl bütün aktiv landing məhsulları gəlirdi → onlarla kart, böyük HTML).
-    // Tam siyahı kateqoriya səhifələrindədir.
-    .slice(0, Math.max(0, 12 - streamingCards.length))
-    .map((service) => ({
-      id: service.id,
-      title: service.title,
-      subtitle: serviceSubtitle(service.type, service.metadata, service.description),
-      href: serviceHref(service.type, service.metadata, service.title),
-      imageUrl: service.imageUrl,
-      finalAzn: service.priceAznCents / 100,
-      productType: service.type,
-      badge: serviceBadge(service.type, service.metadata),
-      requiresAccount: landingServiceRequiresAccount(service.type, service.metadata),
-    }));
-
-  return { products: [...cards, ...streamingCards], showcase };
-}
-
 /**
- * Admin-dən satışa açılan hər streaming xidməti üçün tək "ayda X ₼-dan" kartı. Qruplaşma
- * `metadata.groupCode` (plan → üst xidmət) ilədir; rejimsiz köhnə paket öz `service`-i ilə qruplaşır.
+ * "Abunəliklər" — aktiv + satılan HƏR paket bir hədiyyə kartı (lib/homeGiftCards.ts). Qiymət paketin tam
+ * qiymətidir, müddət öz müddəti; "ayda X ₼-dan" yoxdur (2026-12).
  */
-async function buildStreamingGroupCards(
-  services: Array<{ type: string; priceAznCents: number; imageUrl: string | null; metadata: unknown }>,
-): Promise<HomeProductMatrixItem[]> {
-  const best = new Map<string, { perMonthCents: number; imageUrl: string | null }>();
-  for (const service of services) {
-    if (!isStoreSellableStreaming(service.type, service.metadata)) continue;
-    if (isNetflixProduct(service.type, service.metadata)) continue;
-    const meta = asRecord(service.metadata);
-    const key = String(meta?.groupCode ?? meta?.service ?? "").toUpperCase();
-    const months = Number(meta?.durationMonths);
-    if (!key || !Number.isFinite(months) || months <= 0) continue;
-    const perMonthCents = service.priceAznCents / months;
-    const image =
-      typeof meta?.platformImageUrl === "string" && meta.platformImageUrl ? meta.platformImageUrl : service.imageUrl;
-    const current = best.get(key);
-    best.set(key, {
-      perMonthCents: Math.min(perMonthCents, current?.perMonthCents ?? Infinity),
-      imageUrl: current?.imageUrl ?? image ?? null,
-    });
-  }
-  if (best.size === 0) return [];
-  const platforms = await prisma.streamingPlatform
-    .findMany({
-      where: { code: { in: Array.from(best.keys()) }, isActive: true },
-      orderBy: [{ sortOrder: "asc" }, { label: "asc" }],
-      select: { code: true, slug: true, label: true, heroImageUrl: true },
-    })
-    .catch(() => []);
-  return platforms.map((p) => {
-    const b = best.get(p.code.toUpperCase())!;
-    return {
-      id: `streaming-${p.code.toLowerCase()}`,
-      title: p.label,
-      subtitle: "Aylıq başlanğıc qiymət",
-      href: `/streaming/${getPublicStreamingSlug(p.slug)}`,
-      imageUrl: p.heroImageUrl || b.imageUrl,
-      finalAzn: Math.round(b.perMonthCents) / 100,
-      productType: "STREAMING",
-      badge: p.label,
-      requiresAccount: true,
-    };
+async function fetchSubscriptions(): Promise<{ groups: GiftCardGroup[]; netflixGuide: ShowcaseGuide | null }> {
+  const [products, platforms] = await Promise.all([
+    prisma.serviceProduct.findMany({
+      where: {
+        isActive: true,
+        type: { in: [...LANDING_SERVICE_TYPES] },
+        ...sellableServiceWhere(),
+      },
+      orderBy: [{ sortOrder: "asc" }, { priceAznCents: "asc" }, { title: "asc" }],
+      select: { id: true, type: true, title: true, imageUrl: true, priceAznCents: true, metadata: true },
+    }),
+    prisma.streamingPlatform
+      .findMany({
+        where: { isActive: true },
+        orderBy: [{ sortOrder: "asc" }, { label: "asc" }],
+        select: { code: true, slug: true, label: true, tierName: true, category: true, parentCode: true, guideVideoUrl: true },
+      })
+      .catch(() => []),
+  ]);
+  const netflix = buildNetflixShowcase(products, {
+    guideVideoUrl: platforms.find((p) => p.code === NETFLIX_GROUP_CODE)?.guideVideoUrl ?? null,
   });
+  return { groups: buildGiftCardGroups(products, platforms), netflixGuide: netflix?.guide ?? null };
 }
 
 /**
@@ -431,7 +222,7 @@ async function fetchPopularGameCards(
 const getHomePageData = unstable_cache(
   async () => {
   const settings = await getSettings();
-  const [banners, landing, totalsArr, orderCount, testimonialAgg, flashDeals, serviceBundles, openStreamingSlugs, popularGames] = await Promise.all([
+  const [banners, subscriptions, totalsArr, orderCount, testimonialAgg, flashDeals, serviceBundles, openStreamingSlugs, popularGames] = await Promise.all([
     prisma.banner
       .findMany({
         where: { isActive: true, scope: "HOME" },
@@ -439,7 +230,7 @@ const getHomePageData = unstable_cache(
         include: { game: true, serviceProduct: true },
       })
       .catch(() => []),
-    fetchLandingProducts(),
+    fetchSubscriptions(),
     prisma.game.groupBy({ by: ["productType"], where: { isActive: true }, _count: { _all: true } }),
     prisma.transaction
       .count({ where: { status: "SUCCESS", type: { in: ["PURCHASE", "SERVICE_PURCHASE"] } } })
@@ -541,8 +332,7 @@ const getHomePageData = unstable_cache(
   return {
     bannerSlides,
     trustStats,
-    landingProducts: landing.products,
-    subscriptionShowcase: landing.showcase,
+    subscriptions,
     flashDeals,
     serviceBundles,
     popularGames,
@@ -550,7 +340,8 @@ const getHomePageData = unstable_cache(
   },
   // v2: `popularGames` əlavə olundu — köhnə keş dəyərində bu sahə yoxdur.
   // v3: vitrin sətrinə `visual`, qrupa `hint` əlavə olundu (kart qapağı) — köhnə dəyər səhifəni sındırırdı.
-  ["home-page-data-v3"],
+  // v4: `subscriptions` (hədiyyə kartları) köhnə `landingProducts` + `subscriptionShowcase`-i əvəz etdi.
+  ["home-page-data-v4"],
   { revalidate: 1800, tags: ["home", "service-bundles"] },
 );
 
@@ -559,14 +350,14 @@ export default async function HomePage() {
     {
       bannerSlides,
       trustStats,
-      landingProducts,
-      subscriptionShowcase,
+      subscriptions,
       flashDeals,
       serviceBundles,
       popularGames,
     },
     homeFilms,
   ] = await Promise.all([getHomePageData(), loadHomeFilms()]);
+  const faqs = homeFaqs(subscriptions.groups.map((g) => g.label));
 
   const websiteJsonLd = {
     "@context": "https://schema.org",
@@ -603,7 +394,7 @@ export default async function HomePage() {
   const faqJsonLd = {
     "@context": "https://schema.org",
     "@type": "FAQPage",
-    mainEntity: HOME_FAQS.map((f) => ({
+    mainEntity: faqs.map((f) => ({
       "@type": "Question",
       name: f.question,
       acceptedAnswer: { "@type": "Answer", text: f.answer },
@@ -661,9 +452,21 @@ export default async function HomePage() {
 
       <HomeTrustBar {...trustStats} />
 
-      {/* Əsas məhsul (oyunlar) önə: kampaniya oyunları + populyar oyunlar, sonra abunəliklər.
-          "Niyə biz" kartları və bəzək zolaqları (SectionFlowDivider) 2026-11-də çıxarılıb —
-          güvən mesajı HomeTrustBar-da artıq var idi. */}
+      {/* Abunəliklər — banner və güvən zolağından dərhal sonra: hər aktiv paket bir hədiyyə kartı. */}
+      {subscriptions.groups.length > 0 && (
+        <section id="abunelikler" className="scroll-mt-24 py-8 sm:py-10" aria-labelledby="abunelikler-basliq">
+          <div className="site-container">
+            <h2 id="abunelikler-basliq" className="mb-4 text-2xl font-black tracking-tight text-zinc-950 dark:text-white sm:text-3xl">
+              Abunəliklər
+            </h2>
+            <GiftCardShelf groups={subscriptions.groups} />
+            {subscriptions.netflixGuide && <HomePlanGuide guide={subscriptions.netflixGuide} />}
+          </div>
+        </section>
+      )}
+
+      {/* Xidmət dəstləri (Netflix + HBO Max və s.) — öz başlıqlı panel, dəst yoxdursa null. */}
+      <HomeServiceBundles bundles={serviceBundles} />
 
       {/* Fürsətləri qaçırma — admin panelindən əl ilə seçilən kampaniya oyunları (öz başlıqlı panel). */}
       <HomeFlashDeals deals={flashDeals} />
@@ -706,23 +509,6 @@ export default async function HomePage() {
       {/* Film və seriallar — kataloqun populyar başlıqları, /streaming/katalog-a keçid (satış bloku deyil). */}
       <HomeFilmsShowcase data={homeFilms} />
 
-      {(landingProducts.length > 0 || subscriptionShowcase.length > 0) && (
-        <section className="pt-8 sm:pt-10" aria-labelledby="abunelikler">
-          <div className="site-container">
-            <h2 id="abunelikler" className="text-2xl font-black tracking-tight text-zinc-950 dark:text-white sm:text-3xl">
-              Abunəliklər
-            </h2>
-          </div>
-        </section>
-      )}
-      <HomeProductMatrix products={landingProducts} />
-
-      {/* Netflix və Spotify — hər plan yığcam bir kart (lib/homeSubscriptionShowcase.ts). */}
-      <HomeSubscriptionShowcase brands={subscriptionShowcase} />
-
-      {/* Xidmət dəstləri (Netflix + HBO Max və s.) — öz başlıqlı panel, dəst yoxdursa null. */}
-      <HomeServiceBundles bundles={serviceBundles} />
-
       {/* Müştəri rəyləri (sosial sübut) — başlıq komponentin içindədir. */}
       <HomeTestimonials />
 
@@ -732,7 +518,7 @@ export default async function HomePage() {
           <h2 id="tez-suallar" className="mb-4 text-2xl font-black tracking-tight text-zinc-950 dark:text-white sm:text-3xl">
             Tez verilən suallar
           </h2>
-          <FaqAccordion items={HOME_FAQS} />
+          <FaqAccordion items={faqs} />
           <div className="mt-8 flex justify-center">
             <Link
               href="/faq"

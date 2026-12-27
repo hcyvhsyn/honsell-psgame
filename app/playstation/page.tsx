@@ -26,7 +26,8 @@ import {
 } from "lucide-react";
 import FaqAccordion from "@/components/FaqAccordion";
 import NewsSection from "@/components/NewsSection";
-import PsPlusClient from "../ps-plus/PsPlusClient";
+import GiftCardShelf from "@/components/GiftCardShelf";
+import { buildGiftCardGroups } from "@/lib/homeGiftCards";
 import HediyyeKartlariClient from "../hediyye-kartlari/HediyyeKartlariClient";
 import HesabAcmaHomeCategoryCard from "@/components/HesabAcmaHomeCategoryCard";
 import { SITE_URL, SITE_NAME, SITE_DESCRIPTION } from "@/lib/site";
@@ -395,32 +396,7 @@ export default async function PlayStationPage() {
       <section id="ps-plus" className="py-16">
         <MarqueeHeader text="PS PLUS" />
         <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
-          <PsPlusClient
-            hideTierSelector={true}
-            flatMode={true}
-            plans={(() => {
-              const tierOrder = ["ESSENTIAL", "EXTRA", "DELUXE"] as const;
-              const oneMonthByTier = new Map<string, (typeof psPlusProducts)[number]>();
-              for (const p of psPlusProducts) {
-                const m = (p.metadata as Record<string, unknown> | null) ?? {};
-                const t = String(m.tier ?? "");
-                const dur = Number(m.durationMonths ?? 0);
-                if (dur === 1 && (t === "ESSENTIAL" || t === "EXTRA" || t === "DELUXE")) {
-                  if (!oneMonthByTier.has(t)) oneMonthByTier.set(t, p);
-                }
-              }
-              return tierOrder
-                .map((t) => oneMonthByTier.get(t))
-                .filter((p): p is (typeof psPlusProducts)[number] => Boolean(p))
-                .map((p) => ({
-                  id: p.id,
-                  title: p.title,
-                  imageUrl: p.imageUrl,
-                  priceAznCents: p.priceAznCents,
-                  metadata: (p.metadata as Record<string, unknown> | null) ?? null,
-                }));
-            })()}
-          />
+          <GiftCardShelf groups={buildGiftCardGroups(psPlusProducts, [])} />
           <div className="flex justify-center mt-8">
             <Link
               href="/ps-plus"
