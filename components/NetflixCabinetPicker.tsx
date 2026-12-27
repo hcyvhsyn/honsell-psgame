@@ -2,12 +2,15 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Check, ShoppingCart, Users } from "lucide-react";
+import { Check, CircleAlert, Dot, ShoppingCart, Users, X } from "lucide-react";
 import { useCart } from "@/lib/cart";
 // Faylın öz `fmtManat`-ı "₼"-suzdur — ipucu sətri lib/format-ın "12.00 ₼" formatını işlədir.
 import { fmtManat as fmtManatSign } from "@/lib/format";
 import { TermsModal, netflixTheme, resolveTerms } from "@/components/StreamingPlanPicker";
+import { regularPriceCents } from "@/lib/crmSubscriptionPrice";
 import type { VariantFeature } from "@/lib/streamingVariants";
+import { availableFor, canSellSeats } from "@/lib/streamingStockShared";
+import { useStreamingAvailability } from "@/components/useStreamingAvailability";
 import NetflixCabinetExperience, { NetflixCabinetTermsDialog } from "./NetflixCabinetExperience";
 
 export type NetflixCabinetTier = {
@@ -32,7 +35,13 @@ export type NetflixCabinetProduct = {
   renewalAznCents?: number | null;
 };
 
-type Row = NetflixCabinetProduct & { code: string; seats: number; months: number };
+type Row = NetflixCabinetProduct & {
+  code: string;
+  seats: number;
+  months: number;
+  /** Kampaniya: üstündən xətlənən adi qiymət (`metadata.originalPriceAznCents`, CRM göndərir), yoxsa null. */
+  regularCents: number | null;
+};
 
 function toRow(p: NetflixCabinetProduct): Row {
   const m = p.metadata ?? {};
@@ -41,6 +50,7 @@ function toRow(p: NetflixCabinetProduct): Row {
     code: String(m.service ?? "").toUpperCase(),
     seats: Number(m.seats) || 1,
     months: Number(m.durationMonths) || 0,
+    regularCents: regularPriceCents(m, p.priceAznCents),
   };
 }
 
@@ -85,6 +95,14 @@ function buildDurationOffers(rows: Row[]): NetflixDurationOffer[] {
     });
 }
 
+function FeatureIcon({ tone }: { tone: VariantFeature["tone"] }) {
+  const cls = "mt-1 h-3 w-3 shrink-0";
+  if (tone === "bad") return <X aria-label="Yoxdur:" className={`${cls} text-rose-600 dark:text-rose-400`} />;
+  if (tone === "warn") return <CircleAlert aria-label="Diqqət:" className={`${cls} text-amber-600 dark:text-amber-300`} />;
+  if (tone === "neutral") return <Dot aria-hidden className={`${cls} text-zinc-500`} />;
+  return <Check aria-hidden className={`${cls} text-emerald-600 dark:text-emerald-400`} />;
+}
+
 /**
  * İkinci addım (otaq): paket → nəfər → müddət, hamısı bir səhifədə.
  * Admin-dən qurulan "Paylaşımlı hesab" planları (HBO Max və s.) da eyni ekranı işlədir — `serviceLabel`.
@@ -115,6 +133,9 @@ export default function NetflixCabinetPicker({
   const [monthsWanted, setMonthsWanted] = useState(initialRow?.months ?? 0);
   const [termsOpen, setTermsOpen] = useState(false);
   const summaryRef = useRef<HTMLElement>(null);
+  // Boş yer CRM slotlarıdır; Netflix stoksuzdur. Yüklənənə qədər və ya cavabda olmayan plan satışda sayılır.
+  const availability = useStreamingAvailability(serviceLabel !== "Netflix");
+  const freeSeats = (code: string) => availableFor(availability, code);
   const preselected = Boolean(initialRow);
 
   // Vitrindən konkret paketə gəlibsə seçim artıq hazırdır — səbət düyməsi olan xülasəni göstər.
@@ -154,6 +175,7 @@ export default function NetflixCabinetPicker({
   }
 
   const terms = resolveTerms(tier.code, tier.name);
+  const soldOut = !canSellSeats(freeSeats(tier.code), seats);
   const inCart = cart.hydrated && !!selected && cart.items.some((i) => i.id === selected.id);
 
   function addToCart() {
@@ -234,9 +256,22 @@ export default function NetflixCabinetPicker({
                 <span className="pr-6 text-lg font-black text-white">{t.name}</span>
                 {active && <Check className="absolute right-3 top-4 h-5 w-5 text-violet-700 dark:text-violet-300" />}
                 <span className="mt-1 text-xs font-semibold text-zinc-400">
-                  Ayda {(fromPpm / 100).toFixed(2)} ₼-dan
+                  {!canSellSeats(freeSeats(t.code), 1) ? (
+                    <span className="text-amber-700 dark:text-amber-300">Stokda yoxdur</span>
+                  ) : (
+                    <>Ayda {(fromPpm / 100).toFixed(2)} ₼-dan</>
+                  )}
                 </span>
-                <span className="mt-3 text-xs leading-5 text-zinc-300">{t.features[0]?.text}</span>
+                {t.features.length > 0 && (
+                  <ul className="mt-3 space-y-1.5 text-xs leading-5 text-zinc-300">
+                    {t.features.map((f) => (
+                      <li key={f.text} className="flex items-start gap-1.5">
+                        <FeatureIcon tone={f.tone} />
+                        {f.text}
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </button>
             );
           })}
@@ -300,16 +335,25 @@ export default function NetflixCabinetPicker({
                   )}
                   {active && <Check className="ml-auto h-4 w-4 text-violet-700 dark:text-violet-300" />}
                 </span>
-                <span className="mt-2 text-2xl font-black tabular-nums text-white">{fmtManat(o.priceAznCents)} ₼</span>
+                <span className="mt-2 flex flex-wrap items-baseline gap-x-2">
+                  <span className="text-2xl font-black tabular-nums text-white">{fmtManat(o.priceAznCents)} ₼</span>
+                  {o.regularCents != null && (
+                    <del className="text-sm font-bold tabular-nums text-zinc-500">{fmtManat(o.regularCents)} ₼</del>
+                  )}
+                </span>
                 <span className="mt-0.5 text-xs font-semibold tabular-nums text-zinc-400">
                   ayda {fmtManat(o.perMonthCents)} ₼
                 </span>
                 <span
                   className={`mt-3 text-xs font-bold tabular-nums ${
-                    o.savingCents > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-zinc-500"
+                    o.savingCents > 0 || o.regularCents != null ? "text-emerald-600 dark:text-emerald-400" : "text-zinc-500"
                   }`}
                 >
-                  {o.savingCents > 0 ? `${fmtSaving(o.savingCents)} ₼ qənaət` : "Aylıq ödəniş"}
+                  {o.regularCents != null
+                    ? `Endirim −${Math.round((1 - o.priceAznCents / o.regularCents) * 100)}%`
+                    : o.savingCents > 0
+                      ? `${fmtSaving(o.savingCents)} ₼ qənaət`
+                      : "Aylıq ödəniş"}
                 </span>
               </button>
             );
@@ -329,9 +373,9 @@ export default function NetflixCabinetPicker({
             <>
               <p className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 <span className="text-3xl font-black tabular-nums text-white">{fmtManat(selected.priceAznCents)} ₼</span>
-                {selected.savingCents > 0 && (
+                {(selected.regularCents != null || selected.savingCents > 0) && (
                   <span className="text-base font-bold tabular-nums text-zinc-500 line-through">
-                    {fmtManat(selected.fullCents)} ₼
+                    {fmtManat(selected.regularCents ?? selected.fullCents)} ₼
                   </span>
                 )}
               </p>
@@ -357,12 +401,22 @@ export default function NetflixCabinetPicker({
         ) : (
           <button
             type="button"
-            disabled={!selected}
+            disabled={!selected || soldOut}
             onClick={() => (terms ? setTermsOpen(true) : addToCart())}
             className={`inline-flex h-12 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r px-6 text-sm font-black text-white disabled:opacity-50 ${netflixTheme.cta}`}
           >
-            <ShoppingCart className="h-4 w-4" />
-            Səbətə əlavə et
+            {soldOut ? (
+              canSellSeats(freeSeats(tier.code), 1) ? (
+                `Yalnız ${freeSeats(tier.code)} yer qalıb`
+              ) : (
+                "Stokda yoxdur"
+              )
+            ) : (
+              <>
+                <ShoppingCart className="h-4 w-4" />
+                Səbətə əlavə et
+              </>
+            )}
           </button>
         )}
       </section>

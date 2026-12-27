@@ -750,7 +750,7 @@ export default function MusicAdminClient() {
                                   crm.activeAznCents != null ? ` · aktiv abunəçi: ${(crm.activeAznCents / 100).toFixed(2)} AZN` : ""
                                 }`
                               : p.priceAznCents > 0
-                                ? "Köhnə sayt qiyməti — CRM /pricing → Sayt qiymətləri-ndə planı bağla"
+                                ? "Köhnə sayt qiyməti — CRM /pricing → Bağlantılar-da planı bağla"
                                 : CRM_PRICE_PENDING_NOTE
                           }
                           className="inline-flex items-center gap-2 px-2 py-1"

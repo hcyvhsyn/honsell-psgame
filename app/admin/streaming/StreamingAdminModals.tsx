@@ -468,7 +468,7 @@ export function PackageModal({
                     crm.activeAznCents != null ? ` Aktiv abunəçi uzadanda: ${formatAzn(crm.activeAznCents)} AZN.` : ""
                   }`
                 : product.priceAznCents > 0
-                  ? "Köhnə sayt qiyməti — CRM /pricing → Sayt qiymətləri-ndə planı bağla."
+                  ? "Köhnə sayt qiyməti — CRM /pricing → Bağlantılar-da planı bağla."
                   : CRM_PRICE_PENDING_NOTE
             }
           >

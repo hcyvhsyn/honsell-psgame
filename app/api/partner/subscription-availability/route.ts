@@ -4,6 +4,9 @@ import { requirePartnerKey } from "@/lib/partnerAuth";
 import { revalidateSubscriptionPrices } from "@/lib/revalidate";
 import { decideAvailability, isCrmPriceablePackage, type CrmAvailabilityState } from "@/lib/crmSubscriptionPrice";
 import { parseSubscriptionAvailabilityBody } from "@/lib/crmSubscriptionPackages";
+import { openStreamingService } from "@/lib/crmSubscriptionPlans";
+import { loadPlatformMap, productService } from "@/lib/streamingAdminCore";
+import { resolvePlatformGroup } from "@/lib/streamingAccess";
 import { Prisma } from "@/lib/generated/prisma/client";
 
 export const dynamic = "force-dynamic";
@@ -12,13 +15,15 @@ export const dynamic = "force-dynamic";
  * CRM → mağaza: abunəlik paketini satışa çıxar / satışdan çıxar (2026-12, CRM /pricing → honsell.site).
  *
  * `POST /api/partner/subscription-availability`
- *   body:  { items: [{ id, action: "on" | "off" | "pause" | "resume" }] }
+ *   body:  { items: [{ id, action: "on" | "off" | "pause" | "resume" }], openService?: boolean }
  *   cavab: { ok: true, changed, results: [{ id, state }], skipped: [{ id, reason }] }
  *
  * - `on` / `off` — tək paket (store admin cədvəlindəki xana ilə eyni). Qiymətsiz paket aktiv OLMUR — CRM qiymətini
  *   gözləməyə qoyulur (`crmActivateOnPrice`), qiymət gələndə `/api/partner/subscription-prices` özü satışa çıxarır.
  * - `pause` / `resume` — planın hamısı: `pause` yalnız satışda olanları bağlayır və `crmPaused` qoyur, `resume` YALNIZ
  *   onları açır — qəsdən bağlanmış müddətlər / köhnə dublikat paketlər açılmır. Qayda: `decideAvailability` (saf).
+ * - `openService: true` — açılan streaming paketinin xidməti saytda satılmırsa ("Saytda satılır" bağlıdır) o da açılır;
+ *   həmin xidmətin qalan aktiv paketləri dayandırılmış qalır (`openStreamingService`) — bir açar bir paketi açır.
  * - Yalnız `STREAMING` + music `PLATFORM` (`isCrmPriceablePackage`); qalanı `skipped`. Qiymətə toxunulmur.
  * - Bir tranzaksiyada; nə isə dəyişibsə vitrin keşləri təmizlənir (`revalidateSubscriptionPrices`).
  */
@@ -31,7 +36,7 @@ export async function POST(req: Request) {
 
   const parsed = parseSubscriptionAvailabilityBody(await req.json().catch(() => null));
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
-  const { items } = parsed;
+  const { items, openService } = parsed;
 
   let result: { changed: number; results: Array<{ id: string; state: CrmAvailabilityState }>; skipped: Skip[] };
   try {
@@ -76,7 +81,34 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Satış vəziyyəti yazılmadı — heç nə dəyişmədi." }, { status: 500 });
   }
 
-  if (result.changed) revalidateSubscriptionPrices();
+  // Paket açıldı, amma xidmət saytda satılmır → xidməti də aç (qalan paketləri gizli qalır)
+  let opened = false;
+  if (openService) {
+    const openedIds = new Set(items.filter((i) => i.action === "on" || i.action === "resume").map((i) => i.id));
+    if (openedIds.size) {
+      try {
+        const [byCode, rows] = await Promise.all([
+          loadPlatformMap(),
+          prisma.serviceProduct.findMany({
+            where: { id: { in: [...openedIds] }, type: "STREAMING" },
+            select: { metadata: true },
+          }),
+        ]);
+        const tops = new Set(
+          rows.flatMap((r) => {
+            const code = productService(r.metadata);
+            return code ? [resolvePlatformGroup(byCode.get(code) ?? { code }).parentCode ?? code] : [];
+          }),
+        );
+        for (const top of tops) opened = (await openStreamingService(top, byCode, openedIds)) || opened;
+      } catch (err) {
+        console.error("[partner/subscription-availability] xidmət açılmadı", err);
+        return NextResponse.json({ error: "Paket açıldı, amma xidmət saytda açılmadı." }, { status: 500 });
+      }
+    }
+  }
 
-  return NextResponse.json({ ok: true, ...result }, { headers: { "Cache-Control": "no-store" } });
+  if (result.changed || opened) revalidateSubscriptionPrices();
+
+  return NextResponse.json({ ok: true, ...result, opened }, { headers: { "Cache-Control": "no-store" } });
 }

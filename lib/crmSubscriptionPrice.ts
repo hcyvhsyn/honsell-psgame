@@ -92,7 +92,7 @@ export function isCrmPriceablePackage(type: string, metadata: unknown): boolean 
 export const CRM_ACTIVATE_ON_PRICE_KEY = "crmActivateOnPrice";
 
 /** Admin-də qiyməti hələ gəlməmiş xananın izahı. */
-export const CRM_PRICE_PENDING_NOTE = "CRM qiyməti gözlənilir — CRM /pricing → Sayt qiymətləri-ndə planı bağla";
+export const CRM_PRICE_PENDING_NOTE = "CRM qiyməti gözlənilir — CRM /pricing → Bağlantılar-da planı bağla";
 
 /** Qiyməti store admin-də yazılmır — CRM-ə aid hər paket (CRM qiyməti gəlib-gəlməməsindən asılı olmayaraq). */
 export function isAdminPriceLocked(type: string, metadata: unknown): boolean {
@@ -121,6 +121,33 @@ export function withCrmActivation<T extends Record<string, unknown>>(metadata: T
   const next: Record<string, unknown> = { ...metadata };
   if (waitForCrm) next[CRM_ACTIVATE_ON_PRICE_KEY] = true;
   else delete next[CRM_ACTIVATE_ON_PRICE_KEY];
+  return next as T;
+}
+
+// ─── Kampaniya: üstündən xətlənən adi qiymət (2026-12) ───────────────────────
+
+/** Vitrinin "köhnə qiymət"i — satış qiymətindən bahadırsa üstündən xətlənir və −% göstərilir. */
+export const REGULAR_PRICE_META_KEY = "originalPriceAznCents";
+
+/** Satış qiymətindən baha olan adi qiymət; yoxdursa / kampaniya deyilsə null. */
+export function regularPriceCents(metadata: unknown, priceAznCents: number): number | null {
+  const n = positiveInt(metaObject(metadata)?.[REGULAR_PRICE_META_KEY]);
+  return n != null && n > priceAznCents ? n : null;
+}
+
+/**
+ * CRM göndərdiyi adi qiyməti yazır: `undefined` — CRM bu sahəni göndərməyib, toxunulmur; `null` və ya satış
+ * qiymətindən baha olmayan dəyər — kampaniya yoxdur, köhnə "xətlənmiş" qiymət silinir.
+ */
+export function withRegularPrice<T extends Record<string, unknown>>(
+  metadata: T,
+  regularAznCents: number | null | undefined,
+  priceAznCents: number,
+): T {
+  if (regularAznCents === undefined) return metadata;
+  const next: Record<string, unknown> = { ...metadata };
+  if (regularAznCents != null && regularAznCents > priceAznCents) next[REGULAR_PRICE_META_KEY] = regularAznCents;
+  else delete next[REGULAR_PRICE_META_KEY];
   return next as T;
 }
 
@@ -182,8 +209,9 @@ export function decideAvailability(
     delete meta[CRM_ACTIVATE_ON_PRICE_KEY];
     delete meta[CRM_PAUSED_KEY];
   } else if (action === "pause") {
-    // Yalnız satışda olan / CRM qiymətini gözləyən paket dayandırılır — bağlı paket bağlı qalır (resume onu açmasın)
-    if (!paused && (row.isActive || waiting)) {
+    // Yalnız satışda olan / CRM qiymətini gözləyən paket dayandırılır — bağlı paket bağlı qalır (resume onu açmasın).
+    // Dayandırılıb, amma store admin arada açıbsa (isActive + köhnə bayraq) yenidən dayandırmaq mümkündür.
+    if (row.isActive || (!paused && waiting)) {
       isActive = false;
       delete meta[CRM_ACTIVATE_ON_PRICE_KEY];
       meta[CRM_PAUSED_KEY] = { at: now.toISOString(), waiting: !row.isActive && waiting };

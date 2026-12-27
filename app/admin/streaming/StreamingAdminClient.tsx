@@ -623,7 +623,7 @@ function TierCard({
             <span className="text-zinc-500">yüklənir…</span>
           ) : crmStock == null ? (
             <span className="text-zinc-500">
-              limitsiz (Netflix və ya CRM /pricing → Sayt qiymətləri-ndə slot provayderinə bağlanmayıb)
+              limitsiz (Netflix və ya CRM /pricing → Bağlantılar-da slot provayderinə bağlanmayıb)
             </span>
           ) : (
             <span className={crmStock > 0 ? "font-semibold text-emerald-700" : "font-semibold text-rose-700"}>

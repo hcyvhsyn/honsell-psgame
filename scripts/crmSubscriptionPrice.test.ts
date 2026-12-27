@@ -19,12 +19,16 @@ import {
   availabilityState,
   decideAvailability,
   isCrmPaused,
+  regularPriceCents,
+  withRegularPrice,
 } from "@/lib/crmSubscriptionPrice";
 import {
   buildStorePackage,
+  buildStoreServices,
   compareStorePackages,
   parseSubscriptionPricesBody,
   parseSubscriptionAvailabilityBody,
+  parseSubscriptionPlanBody,
   type PackagePlatformRow,
 } from "@/lib/crmSubscriptionPackages";
 
@@ -122,6 +126,7 @@ assert.deepEqual(cabinet, {
   title: "Paket c1",
   isActive: true,
   priceAzn: 30,
+  regularAzn: null,
   months: 3,
   seats: 2,
   planKey: "NETFLIX_EVIMD",
@@ -302,6 +307,11 @@ assert.equal(waitsCrmPrice(withCrmActivation({ a: 1, crmActivateOnPrice: true },
   assert.equal(adminOpened.changed, true);
   assert.equal(isCrmPaused(adminOpened.metadata), false);
 
+  // Store admin açıb, köhnə bayraq qalıb → CRM yenidən dayandıra bilir (əvvəl «Dayandır» heç nə etmirdi)
+  const rePaused = decideAvailability({ ...on, metadata: paused.metadata }, "pause", now);
+  assert.equal(rePaused.isActive, false);
+  assert.equal(rePaused.state, "paused");
+
   assert.equal(availabilityState(on), "on");
   assert.equal(availabilityState(off), "off");
   assert.equal(availabilityState(waiting), "waiting");
@@ -313,6 +323,88 @@ assert.equal(waitsCrmPrice(withCrmActivation({ a: 1, crmActivateOnPrice: true },
   assert.equal(parseSubscriptionAvailabilityBody({ items: [{ id: "a", action: "on" }, { id: "a", action: "off" }] }).ok, false);
   assert.equal(parseSubscriptionAvailabilityBody({ items: "a" }).ok, false);
   assert.equal(parseSubscriptionAvailabilityBody(null).ok, false);
+}
+
+// ── Kampaniya: üstündən xətlənən adi qiymət (2026-12) ──
+{
+  assert.equal(regularPriceCents({ originalPriceAznCents: 900 }, 690), 900);
+  assert.equal(regularPriceCents({ originalPriceAznCents: 690 }, 690), null, "bərabər → endirim deyil");
+  assert.equal(regularPriceCents({}, 690), null);
+  assert.deepEqual(withRegularPrice({ a: 1 }, 900, 690), { a: 1, originalPriceAznCents: 900 });
+  assert.deepEqual(withRegularPrice({ a: 1, originalPriceAznCents: 900 }, null, 900), { a: 1 }, "kampaniya bitib → silinir");
+  assert.deepEqual(withRegularPrice({ originalPriceAznCents: 900 }, 500, 690), {}, "satışdan ucuz adi qiymət yazılmır");
+  assert.deepEqual(
+    withRegularPrice({ originalPriceAznCents: 900 }, undefined, 690),
+    { originalPriceAznCents: 900 },
+    "köhnə CRM sahəni göndərmir → toxunulmur",
+  );
+
+  const item = { id: "a", key: "k", newAznCents: 690, activeAznCents: null };
+  const parse = (x: object) => {
+    const r = parseSubscriptionPricesBody({ items: [{ ...item, ...x }] });
+    return r.ok ? r.items[0] : null;
+  };
+  assert.equal(parse({ regularAznCents: 900 })?.regularAznCents, 900);
+  assert.equal(parse({ regularAznCents: null })?.regularAznCents, null);
+  assert.equal("regularAznCents" in parse({})!, false, "göndərilməyib → sahə yoxdur");
+  assert.equal(parse({ regularAznCents: 9.5 }), null);
+
+  const sale = buildStorePackage(
+    row("s1", "STREAMING", { service: "HBO_MAX_PAYLASIMLI_STANDART", originalPriceAznCents: 900 }, 690),
+    platforms,
+  );
+  assert.equal(sale.regularAzn, 9);
+}
+
+// ── Xidmətlər siyahısı: planlar üst xidmətə yığılır, plansız köhnə paketlər sayılır ──
+{
+  const rows = Array.from(platforms.values()).map((p) => ({
+    ...p,
+    category: p.code === "SPOTIFY_PREMIUM" || p.code === "YOUTUBE_PREMIUM" ? "MUSIC" : "STREAMING",
+    isActive: true,
+    storeSellable: p.code === "HBO_MAX",
+    featuresText: "",
+  }));
+  const legacy = buildStorePackage(row("l1", "STREAMING", { service: "HBO_MAX", durationMonths: 1 }), platforms);
+  const services = buildStoreServices(rows, [legacy, hbo, cabinet]);
+  assert.deepEqual(services.map((s) => s.code), ["HBO_MAX", "NETFLIX"], "music və planlar üst xidmət deyil");
+  const h = services[0];
+  assert.deepEqual(h.plans.map((p) => p.name).sort(), ["Premium", "Standart"]);
+  assert.equal(h.legacyPackages, 1);
+  assert.equal(h.sellable, true);
+  assert.equal(services[1].locked, true);
+  assert.equal(services[1].sellable, true, "Netflix bayraqsız da satılır");
+}
+
+// ── POST /api/partner/subscription-plans body ──
+{
+  const good = parseSubscriptionPlanBody({
+    serviceCode: "hbo_max",
+    name: "  Reklamlı ",
+    cells: [{ months: 1, seats: 1, on: true }, { months: 3, seats: 2, on: false }],
+    openService: true,
+    legacyName: "Standart",
+  });
+  assert.ok(good.ok);
+  if (good.ok) {
+    assert.equal(good.plan.serviceCode, "HBO_MAX");
+    assert.equal(good.plan.name, "Reklamlı");
+    assert.equal(good.plan.mode, "SHARED");
+    assert.equal(good.plan.features, undefined, "göndərilməyib → toxunulmur");
+    assert.equal(good.plan.cells.length, 2);
+  }
+  const bad = (body: unknown, why: string) => assert.equal(parseSubscriptionPlanBody(body).ok, false, why);
+  bad(null, "boş");
+  bad({ name: "X" }, "xidmət yoxdur");
+  bad({ serviceCode: "HBO_MAX" }, "ad yoxdur");
+  bad({ serviceCode: "HBO_MAX", name: "X", cells: [{ months: 4, seats: 1, on: true }] }, "müddət 4 ay olmaz");
+  bad({ serviceCode: "HBO_MAX", name: "X", cells: [{ months: 1, seats: 3, on: true }] }, "3 nəfər olmaz");
+  bad({ serviceCode: "HBO_MAX", name: "X", cells: [{ months: 1, seats: 1 }] }, "on yoxdur");
+  bad({ serviceCode: "HBO_MAX", name: "X", mode: "PERSONAL", cells: [{ months: 1, seats: 2, on: true }] }, "şəxsi 2 nəfər");
+  bad({ serviceCode: "H", name: "X", cells: [{ months: 1, on: true }, { months: 1, on: false }] }, "təkrar xana");
+  assert.ok(parseSubscriptionPlanBody({ planKey: "HBO_MAX_PAYLASIMLI_X", cells: [] }).ok, "redaktədə ad vacib deyil");
+  assert.equal((parseSubscriptionAvailabilityBody({ items: [], openService: true }) as { openService: boolean }).openService, true);
+  assert.equal((parseSubscriptionAvailabilityBody({ items: [] }) as { openService: boolean }).openService, false);
 }
 
 console.log("crmSubscriptionPrice: OK");

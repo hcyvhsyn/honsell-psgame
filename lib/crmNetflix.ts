@@ -15,7 +15,7 @@ import { isCrmSlotStreamingProduct } from "@/lib/streamingAccess";
  *     təyin olunanda müştəriyə giriş WhatsApp-la gedir və sifariş SUCCESS olur.
  *   - SLOT (2026-12, Netflix olmayan PAYLAŞIMLI plan — Prime Video, HBO Max…, `isCrmSlotStreamingProduct`) →
  *     CABINET ilə eyni gözləmə siyahısı. CRM provayderi plan açarından (`metadata.service`) özü tapır — /pricing
- *     → "Sayt qiymətləri"-ndəki `slot:<platforma>` bağı, stok da onu sayır. Bağlanmayıbsa CRM rədd edir →
+ *     → "Bağlantılar"dakı `slot:<platforma>` bağı, stok da onu sayır. Bağlanmayıbsa CRM rədd edir →
  *     `crmSyncError`, sifariş əvvəlki kimi `/admin/orders`-da əl ilə təsdiqlənir.
  * Hər iki halda CRM `POST /api/partner/netflix-orders/complete`-i çağırır.
  *

@@ -8,6 +8,7 @@ import {
   isCrmPriceablePackage,
   readCrmPrice,
   waitsCrmPrice,
+  withRegularPrice,
 } from "@/lib/crmSubscriptionPrice";
 import { parseSubscriptionPricesBody } from "@/lib/crmSubscriptionPackages";
 import { Prisma } from "@/lib/generated/prisma/client";
@@ -18,13 +19,15 @@ export const dynamic = "force-dynamic";
  * CRM → mağaza: abunəlik paketlərinin satış qiyməti (CRM `/pricing` tək mənbədir).
  *
  * `POST /api/partner/subscription-prices`
- *   body:  { items: [{ id, key, newAznCents, activeAznCents | null }], release?: [id] }
+ *   body:  { items: [{ id, key, newAznCents, activeAznCents | null, regularAznCents? | null }], release?: [id] }
  *   cavab: { ok: true, updated, changed, released, skipped: [{ id, reason }] }
  *
  * - `items`: `priceAznCents = newAznCents` (saytın qiyməti) + `metadata.crmPrice = { key, newAznCents,
  *   activeAznCents, syncedAt }`; qalan metadata açarlarına TOXUNULMUR. `isActive` dəyişmir — satışa
  *   çıxarmaq store admin-in qərarıdır; YALNIZ admin xananı açıb CRM qiymətini gözləyirdisə
  *   (`crmActivateOnPrice`) paket ilk qiymətlə satışa çıxır və bayraq silinir.
+ * - `regularAznCents` (kampaniya, 2026-12): adi qiymət — vitrin üstündən xətləyir (`metadata.originalPriceAznCents`);
+ *   `null` onu silir (kampaniya bitib), sahə göndərilməyibsə toxunulmur.
  * - `release`: `metadata.crmPrice` silinir (qiymət olduğu kimi qalır). Admin onsuz da qiyməti yaza bilmir
  *   (2026-11-30-dan bütün CRM paketləri kilidlidir — `isAdminPriceLocked`), yəni qiymət donur.
  * - Yalnız `STREAMING` + music `PLATFORM` (`isCrmPriceablePackage`); qalanı `skipped`.
@@ -82,8 +85,12 @@ export async function POST(req: Request) {
           const priceChanged = row.priceAznCents !== item.newAznCents;
           // Admin xananı açıb, CRM qiyməti gözlənilirdi — ilk qiymətlə paket satışa çıxır.
           const activate = waitsCrmPrice(row.metadata);
+          const prevMeta = metaObject(row.metadata);
+          const nextMeta = withRegularPrice(prevMeta, item.regularAznCents, item.newAznCents);
+          const regularChanged = nextMeta.originalPriceAznCents !== prevMeta.originalPriceAznCents;
           const rowDirty =
             activate ||
+            regularChanged ||
             priceChanged ||
             !prev ||
             prev.key !== item.key ||
@@ -101,7 +108,7 @@ export async function POST(req: Request) {
             activeAznCents: item.activeAznCents,
             syncedAt,
           };
-          const { [CRM_ACTIVATE_ON_PRICE_KEY]: _flag, ...meta } = metaObject(row.metadata);
+          const { [CRM_ACTIVATE_ON_PRICE_KEY]: _flag, ...meta } = nextMeta;
           void _flag;
           await db.serviceProduct.update({
             where: { id: item.id },

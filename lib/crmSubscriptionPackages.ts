@@ -3,6 +3,8 @@
  *
  *   GET  /api/partner/subscription-packages → `StorePackage[]` (CRM `/pricing` bunu oxuyub hər paketə qiymət hesablayır)
  *   POST /api/partner/subscription-prices   → `parseSubscriptionPricesBody` (CRM qiymətləri geri yazır)
+ *   POST /api/partner/subscription-availability → `parseSubscriptionAvailabilityBody` (satışı aç / bağla)
+ *   POST /api/partner/subscription-plans    → `parseSubscriptionPlanBody` (CRM-dən yeni paket / plan redaktəsi)
  *
  * Cavab / body formasını dəyişəndə CRM tərəfini də yenilə — CRM bu müqaviləyə görə yazılıb.
  * Qiymət metadata-sı: [lib/crmSubscriptionPrice.ts](crmSubscriptionPrice.ts).
@@ -12,7 +14,10 @@
 import { isSellableServiceProduct, isSpotifyMusicBrand } from "@/lib/storeScope";
 import {
   ACCESS_MODE_META,
+  STREAMING_DURATION_OPTIONS,
+  STREAMING_SEAT_OPTIONS,
   isLockedStreamingGroup,
+  isStreamingAccessMode,
   productAccessMode,
   resolvePlatformGroup,
   type StreamingAccessMode,
@@ -23,6 +28,7 @@ import {
   CRM_AVAILABILITY_ACTIONS,
   availabilityState,
   readCrmPrice,
+  regularPriceCents,
   type CrmAvailabilityAction,
   type CrmAvailabilityState,
 } from "@/lib/crmSubscriptionPrice";
@@ -34,6 +40,8 @@ export type StorePackage = {
   isActive: boolean;
   /** priceAznCents / 100 — saytın hazırkı qiyməti. */
   priceAzn: number;
+  /** Kampaniya: üstündən xətlənən adi qiymət (satış qiymətindən bahadırsa), yoxsa null. */
+  regularAzn: number | null;
   /** metadata.durationMonths, default 1. */
   months: number;
   /** STREAMING metadata.seats (default 1); PLATFORM həmişə 1. */
@@ -121,11 +129,13 @@ export function buildStorePackage(
 ): StorePackage {
   const m = metaObject(p.metadata);
   const crm = readCrmPrice(m);
+  const regular = regularPriceCents(m, p.priceAznCents);
   const base = {
     id: p.id,
     title: p.title,
     isActive: p.isActive,
     priceAzn: p.priceAznCents / 100,
+    regularAzn: regular != null ? regular / 100 : null,
     months: positiveInt(m.durationMonths) ?? 1,
     sellable: isSellableServiceProduct({ type: p.type, metadata: p.metadata }),
     availability: availabilityState(p),
@@ -203,6 +213,74 @@ export function compareStorePackages(a: StorePackage, b: StorePackage): number {
   );
 }
 
+// ─── Xidmətlər (CRM-də "yeni paket" pəncərəsi üçün) ─────────────────────────
+
+export type StoreServicePlan = {
+  planKey: string;
+  name: string;
+  accessMode: StreamingAccessMode | null;
+  isActive: boolean;
+  /** Plan kartının bulletləri — admin mətni formatında olan sətirlər ("+ ", "- ", "! "). */
+  featuresText: string;
+};
+
+/** Saytın üst streaming xidməti (HBO Max, Prime Video…) və planları. */
+export type StoreService = {
+  code: string;
+  label: string;
+  isActive: boolean;
+  /** "Saytda satılır" açarı (Netflix koda görə həmişə açıqdır). */
+  sellable: boolean;
+  /** Netflix — planlar kodda qurulub, CRM-dən plan əlavə olunmur. */
+  locked: boolean;
+  plans: StoreServicePlan[];
+  /**
+   * Plansız köhnə paketlər (`metadata.service` = xidmətin özü). Xidmətə İLK plan əlavə olunanda vitrin yalnız planları
+   * göstərir — bu paketlər itməsin deyə onlar da adlı plana çevrilir (`legacyName`).
+   */
+  legacyPackages: number;
+};
+
+export type StoreServiceRow = PackagePlatformRow & {
+  category: string;
+  isActive: boolean;
+  storeSellable: boolean;
+  featuresText: string;
+};
+
+export function buildStoreServices(rows: readonly StoreServiceRow[], packages: readonly StorePackage[]): StoreService[] {
+  const plansByParent = new Map<string, StoreServicePlan[]>();
+  for (const r of rows) {
+    const g = resolvePlatformGroup(r);
+    if (!g.parentCode) continue;
+    const list = plansByParent.get(g.parentCode) ?? [];
+    list.push({
+      planKey: r.code.toUpperCase(),
+      name: r.tierName.trim() || r.label,
+      accessMode: g.accessMode,
+      isActive: r.isActive,
+      featuresText: r.featuresText,
+    });
+    plansByParent.set(g.parentCode, list);
+  }
+  return rows
+    .filter((r) => r.category === "STREAMING" && !resolvePlatformGroup(r).parentCode)
+    .map((r) => {
+      const code = r.code.toUpperCase();
+      const locked = isLockedStreamingGroup(code);
+      return {
+        code,
+        label: r.label,
+        isActive: r.isActive,
+        sellable: locked || r.storeSellable,
+        locked,
+        plans: plansByParent.get(code) ?? [],
+        legacyPackages: locked ? 0 : packages.filter((p) => p.type === "STREAMING" && p.planKey === code).length,
+      };
+    })
+    .sort((a, b) => a.label.localeCompare(b.label));
+}
+
 // ─── POST /api/partner/subscription-prices body ─────────────────────────────
 
 export const MAX_CRM_PRICE_ITEMS = 500;
@@ -216,6 +294,8 @@ export type CrmPriceItem = {
   key: string;
   newAznCents: number;
   activeAznCents: number | null;
+  /** Kampaniya: adi (xətlənən) qiymət. `null` — kampaniya yoxdur; sahə yoxdursa (köhnə CRM) toxunulmur. */
+  regularAznCents?: number | null;
 };
 
 export type ParsedCrmPrices =
@@ -231,7 +311,7 @@ function isId(value: unknown): value is string {
 }
 
 /**
- * `{ items: [{ id, key, newAznCents, activeAznCents }], release?: string[] }` — səhv body → `ok: false`
+ * `{ items: [{ id, key, newAznCents, activeAznCents, regularAznCents? }], release?: string[] }` — səhv body → `ok: false`
  * (route 400 qaytarır). Eyni id iki dəfə və ya həm `items`-də, həm `release`-də → səhv (qərar birmənalı olsun).
  */
 export function parseSubscriptionPricesBody(body: unknown): ParsedCrmPrices {
@@ -262,8 +342,18 @@ export function parseSubscriptionPricesBody(body: unknown): ParsedCrmPrices {
     if (!isCents(r.newAznCents)) return fail(`${at}.newAznCents müsbət tam ədəd (qəpik) olmalıdır.`);
     const active = r.activeAznCents ?? null;
     if (active !== null && !isCents(active)) return fail(`${at}.activeAznCents müsbət tam ədəd (qəpik) və ya null olmalıdır.`);
+    const regular = r.regularAznCents;
+    if (regular !== undefined && regular !== null && !isCents(regular)) {
+      return fail(`${at}.regularAznCents müsbət tam ədəd (qəpik) və ya null olmalıdır.`);
+    }
     seen.add(r.id);
-    items.push({ id: r.id, key, newAznCents: r.newAznCents, activeAznCents: active });
+    items.push({
+      id: r.id,
+      key,
+      newAznCents: r.newAznCents,
+      activeAznCents: active,
+      ...(regular !== undefined ? { regularAznCents: regular } : {}),
+    });
   }
 
   const release: string[] = [];
@@ -281,11 +371,14 @@ export function parseSubscriptionPricesBody(body: unknown): ParsedCrmPrices {
 
 export type CrmAvailabilityItem = { id: string; action: CrmAvailabilityAction };
 
-export type ParsedCrmAvailability = { ok: true; items: CrmAvailabilityItem[] } | { ok: false; error: string };
+export type ParsedCrmAvailability =
+  | { ok: true; items: CrmAvailabilityItem[]; openService: boolean }
+  | { ok: false; error: string };
 
 /**
  * `{ items: [{ id, action: "on" | "off" | "pause" | "resume" }] }` — səhv body → `ok: false` (route 400).
  * Eyni id iki dəfə → səhv (qərar birmənalı olsun). Boş siyahı səhv deyil (heç nə dəyişmir).
+ * `openService: true` — paket açılırsa, amma xidmətin "Saytda satılır" açarı bağlıdırsa, xidmət də açılır.
  */
 export function parseSubscriptionAvailabilityBody(body: unknown): ParsedCrmAvailability {
   const fail = (error: string): ParsedCrmAvailability => ({ ok: false, error });
@@ -307,5 +400,84 @@ export function parseSubscriptionAvailabilityBody(body: unknown): ParsedCrmAvail
     seen.add(r.id);
     items.push({ id: r.id, action: r.action as CrmAvailabilityAction });
   }
-  return { ok: true, items };
+  return { ok: true, items, openService: (body as Record<string, unknown>).openService === true };
+}
+
+// ─── POST /api/partner/subscription-plans body ──────────────────────────────
+
+export type CrmPlanCell = { months: number; seats: number; on: boolean };
+
+export type CrmPlanInput = {
+  /** Mövcud plan (redaktə) — boşdursa yeni plan yaranır. */
+  planKey: string | null;
+  /** Mövcud üst xidmətin kodu; boşdursa `serviceName` ilə yeni xidmət açılır. */
+  serviceCode: string | null;
+  serviceName: string;
+  /** Planın adı ("Reklamlı"). Redaktədə boşdursa ad dəyişmir. */
+  name: string;
+  mode: StreamingAccessMode;
+  /** Plan bulletləri (admin mətni). undefined — toxunulmur. */
+  features?: string;
+  cells: CrmPlanCell[];
+  /** Xidmət saytda satılmırsa açılsın. */
+  openService: boolean;
+  /** Xidmətin plansız köhnə paketlərinə veriləcək plan adı (bax `StoreService.legacyPackages`). */
+  legacyName: string;
+};
+
+export type ParsedCrmPlan = { ok: true; plan: CrmPlanInput } | { ok: false; error: string };
+
+const MAX_PLAN_NAME = 60;
+
+function shortText(value: unknown, max: number): string {
+  return typeof value === "string" ? value.trim().replace(/\s+/g, " ").slice(0, max) : "";
+}
+
+export function parseSubscriptionPlanBody(body: unknown): ParsedCrmPlan {
+  const fail = (error: string): ParsedCrmPlan => ({ ok: false, error });
+  if (!body || typeof body !== "object" || Array.isArray(body)) return fail("Body JSON obyekt olmalıdır.");
+  const b = body as Record<string, unknown>;
+
+  const planKey = upperOrNull(b.planKey);
+  const serviceCode = upperOrNull(b.serviceCode);
+  const serviceName = shortText(b.serviceName, MAX_PLAN_NAME);
+  const name = shortText(b.name, MAX_PLAN_NAME);
+  if (!planKey && !serviceCode && !serviceName) return fail("Xidmət seçilməyib.");
+  if (!planKey && !name) return fail("Paketin adı tələb olunur.");
+  const mode = b.mode === undefined ? "SHARED" : b.mode;
+  if (!isStreamingAccessMode(mode)) return fail("`mode` SHARED və ya PERSONAL olmalıdır.");
+  if (b.features !== undefined && typeof b.features !== "string") return fail("`features` mətn olmalıdır.");
+
+  const rawCells = b.cells === undefined ? [] : b.cells;
+  if (!Array.isArray(rawCells) || rawCells.length > 40) return fail("`cells` massiv olmalıdır (ən çox 40).");
+  const cells: CrmPlanCell[] = [];
+  const seen = new Set<string>();
+  for (const [i, raw] of rawCells.entries()) {
+    const c = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+    const months = Number(c.months);
+    const seats = Number(c.seats ?? 1);
+    if (!STREAMING_DURATION_OPTIONS.includes(months)) return fail(`cells[${i}].months 1/2/3/6/12 olmalıdır.`);
+    if (!STREAMING_SEAT_OPTIONS.includes(seats)) return fail(`cells[${i}].seats 1 və ya 2 olmalıdır.`);
+    if (mode === "PERSONAL" && seats !== 1) return fail("Şəxsi hesab planı yalnız 1 nəfərlikdir.");
+    if (typeof c.on !== "boolean") return fail(`cells[${i}].on true / false olmalıdır.`);
+    const k = `${months}:${seats}`;
+    if (seen.has(k)) return fail(`cells[${i}] təkrarlanır: ${k}`);
+    seen.add(k);
+    cells.push({ months, seats, on: c.on });
+  }
+
+  return {
+    ok: true,
+    plan: {
+      planKey,
+      serviceCode,
+      serviceName,
+      name,
+      mode,
+      ...(b.features !== undefined ? { features: (b.features as string).slice(0, 3000) } : {}),
+      cells,
+      openService: b.openService === true,
+      legacyName: shortText(b.legacyName, MAX_PLAN_NAME),
+    },
+  };
 }

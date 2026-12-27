@@ -118,7 +118,7 @@ export default function PriceGrid({
       state = {
         text: "CRM-də bağlanmayıb",
         cls: "text-amber-700",
-        title: "Köhnə sayt qiyməti — CRM /pricing → Sayt qiymətləri-ndə planı bağla, qiymət oradan gələcək",
+        title: "Köhnə sayt qiyməti — CRM /pricing → Bağlantılar-da planı bağla, qiymət oradan gələcək",
       };
     } else {
       state = { text: perMonth != null ? `≈ ${perMonth.toFixed(2)} ₼/ay` : "", cls: "text-zinc-500", title: CRM_PRICE_LOCK_NOTE };

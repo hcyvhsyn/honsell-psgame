@@ -143,7 +143,11 @@ export default function NetflixCabinetExperience({
                     <span className={styles.durationTop}><strong>{offer.months} ay</strong>{active && <Check size={13} aria-hidden="true" />}</span>
                     <span className={styles.durationPrice}>{money(offer.priceAznCents)} <span>₼</span></span>
                     <span className={styles.durationSaving}>
-                      {offer.savingPct > 0 ? `−${offer.savingPct}% qənaət` : "Standart qiymət"}
+                      {offer.regularCents != null
+                        ? `Endirim −${Math.round((1 - offer.priceAznCents / offer.regularCents) * 100)}%`
+                        : offer.savingPct > 0
+                          ? `−${offer.savingPct}% qənaət`
+                          : "Standart qiymət"}
                     </span>
                     {offer.months === bestOfferMonths && <span className={styles.bestValue}>Ən sərfəli</span>}
                   </label>
@@ -176,7 +180,7 @@ export default function NetflixCabinetExperience({
             {selected && (
               <div className={styles.priceBlock}>
                 <div className={styles.totalLabel}><span>Yekun ödəniş</span>{selected.savingCents > 0 && <span className={styles.savings}>{money(selected.savingCents)} ₼ qənaət</span>}</div>
-                <p className={styles.total}><strong>{money(selected.priceAznCents)} <span>₼</span></strong>{selected.savingCents > 0 && <del>{money(selected.fullCents)} ₼</del>}</p>
+                <p className={styles.total}><strong>{money(selected.priceAznCents)} <span>₼</span></strong>{(selected.regularCents != null || selected.savingCents > 0) && <del>{money(selected.regularCents ?? selected.fullCents)} ₼</del>}</p>
                 <p className={styles.monthly}>Ayda {money(selected.perMonthCents)} ₼ · {selected.months} ay üçün birdəfəlik ödəniş</p>
                 {selected.renewalAznCents != null && <p className={styles.renewal}>Aktiv abunəçilər üçün uzatma: {money(selected.renewalAznCents)} ₼</p>}
               </div>

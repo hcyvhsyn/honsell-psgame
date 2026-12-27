@@ -224,7 +224,7 @@ Tək mənbə: [lib/streamingAccess.ts](lib/streamingAccess.ts) (client-safe). Ad
   DB sütunları boş olsa da `resolvePlatformGroup` Netflix kodlarını tanıyır.
 - **Paylaşımlı hesab sifarişi (Prime Video, HBO Max…) CRM-ə gedir** (2026-12, `isCrmSlotStreamingProduct` —
   `accessMode: "SHARED"`, Netflix deyil): ödənişdən sonra `pushNetflixOrdersToCrm` onu `mode: "SLOT"` + `planKey`
-  (`metadata.service`) ilə göndərir, CRM provayderi /pricing → "Sayt qiymətləri"-ndəki `slot:<platforma>` bağından
+  (`metadata.service`) ilə göndərir, CRM provayderi /pricing → "Bağlantılar"dakı `slot:<platforma>` bağından
   tapır (stokla eyni), boş slotu təyin edib girişi WhatsApp-la göndərir və `/api/partner/netflix-orders/complete` ilə
   sifarişi SUCCESS edir. Boş yer yoxdursa sifariş CRM gözləmə siyahısında qalır (admin + müştəri WhatsApp alır).
   Plan CRM-də bağlanmayıbsa CRM rədd edir → `crmSyncError`, sifariş `/admin/orders`-da əl ilə təsdiqlənir.
@@ -243,7 +243,8 @@ Tək mənbə: [lib/streamingAccess.ts](lib/streamingAccess.ts) (client-safe). Ad
 | --- | --- |
 | `GET /api/partner/subscription-packages` | CRM oxuyur: BÜTÜN `STREAMING` + music `PLATFORM` paketləri (WORK/AI yox, aktiv olmayanlar da) — `planKey`, `planLabel`, `months`, `seats`, `sellable`, `crm` |
 | `POST /api/partner/subscription-prices` | CRM yazır: `{ items: [{ id, key, newAznCents, activeAznCents }], release? }` → bir tranzaksiya → `revalidateSubscriptionPrices` |
-| `POST /api/partner/subscription-availability` | CRM satışı açır / bağlayır: `{ items: [{ id, action: on \| off \| pause \| resume }] }` → `decideAvailability` (saf) → bir tranzaksiya → `revalidateSubscriptionPrices` |
+| `POST /api/partner/subscription-availability` | CRM satışı açır / bağlayır: `{ items: [{ id, action: on \| off \| pause \| resume }], openService? }` → `decideAvailability` (saf) → bir tranzaksiya → `revalidateSubscriptionPrices` |
+| `POST /api/partner/subscription-plans` | CRM paket (plan) yaradır / redaktə edir (2026-12-27): `{ planKey? \| serviceCode? \| serviceName?, name, mode?, features?, legacyName?, cells?: [{ months, seats, on }], openService? }` → `{ planKey, serviceCode, created, legacyPlanKey }` |
 
 - **`newAzn` = saytın qiyməti** — `priceAznCents`-ə yazılır; vitrin, səbət, checkout, dəst kartları onu oxuyur (onlara
   dəyişiklik lazım olmadı). **`activeAzn` = yalnız ipucu**: Netflix (otaq + öz hesab) və Spotify alış səhifəsində,
@@ -256,20 +257,34 @@ Tək mənbə: [lib/streamingAccess.ts](lib/streamingAccess.ts) (client-safe). Ad
   sahələri bağlıdır; server də (`UPSERT_PRODUCT`, `SAVE_PRICE_GRID`, köhnə `/api/admin/platforms`) gələn qiyməti yox sayır
   (`lockedAdminPrice`). **Qiymətsiz paket aktiv ola bilməz**: yeni xana / qiymətsiz paket açılanda `priceAznCents = 0`,
   passiv + `metadata.crmActivateOnPrice` → CRM ilk qiyməti göndərəndə `/api/partner/subscription-prices` onu özü satışa
-  çıxarır. Xanada nişanlar: "CRM" (CRM qiyməti), "CRM-də bağlanmayıb" (köhnə sayt qiyməti — CRM /pricing → Sayt
-  qiymətləri-ndə bağla), "CRM qiyməti gözlənilir". `metadata.crmPrice` = CRM-in son qiyməti (`{ key, newAznCents,
+  çıxarır. Xanada nişanlar: "CRM" (CRM qiyməti), "CRM-də bağlanmayıb" (köhnə sayt qiyməti — CRM /pricing →
+  Bağlantılar-da bağla), "CRM qiyməti gözlənilir". `metadata.crmPrice` = CRM-in son qiyməti (`{ key, newAznCents,
   activeAznCents, syncedAt }`); `release` onu silir, amma qiymət yenə admin-dən yazılmır (donur). WORK (LinkedIn) istisnadır.
 - ⚠️ **Paket metadata-sını yazan HƏR admin yolu `crmPrice`-ı saxlamalıdır** — sıfırdan quranlar (`buildProductMetadata`,
   music `UPSERT_PRODUCT`, platforms `UPSERT`) `keepCrmPrice` ilə, qalanları (`applyDerived`, `SET_SERVICE_*`, referal,
   vitrin bayrağı) `...meta` yayaraq. Yeni yazma yolunda da — yoxsa kilid səssizcə itir və admin qiyməti satılır.
 - **`isActive`-i həm store admin, həm CRM dəyişir** (2026-12-22): store admin cədvəldə xananı söndürür / açır; CRM
-  `/pricing` → "honsell.site — qiymət və satış"-da planı **Dayandır / Satışa qaytar** və paketi açar ilə açıb-bağlayır
+  `/pricing`-də qiymətin yanındakı açarla paketi (`on` / `off`) və ya planın hamısını (`pause` / `resume`) açıb-bağlayır
   (`/api/partner/subscription-availability`). `pause` yalnız satışda olan / CRM qiymətini gözləyən paketi bağlayır və
   `metadata.crmPaused` (`{ at, waiting }`) qoyur; `resume` YALNIZ bu bayraqlı paketləri açır — qəsdən bağlanmış müddət / köhnə
   dublikat paket açılmır. `on`/`off` tək paketdir və bayrağı silir. Qiymətsiz paket heç vaxt aktiv olmur (`lockedAdminPrice` —
   CRM qiymətini gözləyir). Dayandırılmış paket CRM qiyməti gələndə özü açılmır (`crmActivateOnPrice` silinir). Admin
   cədvəli / music admin "CRM-dən dayandırılıb" nişanı göstərir. Paket cavabında `availability: on | off | waiting | paused`.
   Qaydalar `lib/crmSubscriptionPrice.ts` (`decideAvailability`, `availabilityState`), test `npm run test:crmprice`.
+- **Paketlər CRM-dən yaradılır** (2026-12-27, sahibin istəyi: "hər şeyi tək yerdən idarə edim") — CRM `/pricing` → «Yeni paket»:
+  `upsertCrmPlan` ([lib/crmSubscriptionPlans.ts](lib/crmSubscriptionPlans.ts)) xidmət → plan → müddət × nəfər xanalarını admin
+  paneli ilə EYNİ nüvədə qurur ([lib/streamingAdminCore.ts](lib/streamingAdminCore.ts) — `savePriceGrid` və s.; admin route da onu
+  çağırır, məntiqi ikinci yerdə yazma). Xanalar qiymətsiz yaranır, CRM dərhal ardınca qiyməti göndərir. `cells` yalnız verilən
+  xanalara toxunur. Netflix kilidlidir — rədd olunur.
+  - Xidmətin plansız köhnə paketləri varsa ikinci plan yaradılanda onlara ad lazımdır (`legacyName`, yoxsa 409
+    `LEGACY_NAME_REQUIRED`): paketlər həmin adlı plana KÖÇÜRÜLÜR — id, qiymət və satış vəziyyəti dəyişmir (`adoptLegacy`).
+  - `openService: true` xidmətin "Saytda satılır" açarını da açır; açılışla bərabər seçilməyən köhnə aktiv paketlər birdən
+    satışa çıxmasın deyə CRM-dən dayandırılmış sayılır.
+  - `GET subscription-packages` cavabında `services[]` (kod, ad, satılırmı, kilidlidirmi, planlar + bulletlər, plansız paket sayı)
+    CRM pəncərəsini qurur. CRM bu sahə yoxdursa paket yaratmağı söndürür — sayt CRM-dən ƏVVƏL deploy olunmalıdır.
+- **Endirim (kampaniya)**: CRM qiymətlə birlikdə `regularAznCents` göndərir → `metadata.originalPriceAznCents`; paket
+  səhifəsində üstündən xətlənir + "Endirim −N%" (`regularPriceCents` — yalnız satış qiymətindən bahadırsa). Bitmə vaxtını CRM
+  idarə edir və adi qiyməti özü göndərir; sahə göndərilməyəndə (`undefined`) dəyər dəyişmir, `null` silir.
 - Keş: `revalidateSubscriptionPrices` ([lib/revalidate.ts](lib/revalidate.ts)) — "home" + "service-bundles" tag-ları,
   `/streaming/*`, `/music/*` (Spotify ISR-dir). Yalnız material dəyişiklikdə (qiymət / CRM qiyməti / release) — eyni
   dəyərlə təkrar sinxron keşi pozmur. Music admin də indi "home" tag-ını təmizləyir (əvvəl yalnız path idi).
@@ -289,7 +304,8 @@ Tək mənbə: [lib/streamingStockShared.ts](lib/streamingStockShared.ts) (saf, `
   `PENDING`, son 7 gün, nəfər sayı ilə) — eyni provayderin planları slotları bölüşür. 2 nəfərlik paket 2 yer istəyir.
 - Vitrin: alış səhifələri ISR-dir (`revalidate = 1800`) — stok SERVER-də render olunmur, client
   `useStreamingAvailability()` → `GET /api/streaming/stock` (60 san. proses keşi) oxuyur; `StreamingPlanPicker` "Stokda
-  yoxdur" göstərir. Yüklənənə qədər satışdadır sayılır.
+  yoxdur" göstərir; `NetflixCabinetPicker` də (HBO Max kimi xidmətlər) plan kartında və düymədə (2 nəfərə yer çatmırsa
+  "Yalnız N yer qalıb"). Yüklənənə qədər satışdadır sayılır.
 - **Checkout** (`/api/cart/checkout`) CRM-i təzə oxuyur və çatmırsa 409 `OUT_OF_STOCK`. CRM əlçatmazdırsa BLOKLAMIR
   (3 san. timeout) — sifariş CRM gözləmə siyahısına düşür, boş yer açılanda təyin olunur.
 - `/admin/streaming` paylaşımlı planda "Stok — CRM boş slotları: N yer". Köhnə əl stoku (`StreamingStock`, `StockPanel`)
@@ -1451,7 +1467,7 @@ daxil olmuş istifadəçini profilə yönləndirir. Giriş səhifəsində "Whats
   WhatsApp sualı ("1 / 2 / 3", CRM `lib/renewal-question/`) ilə EYNİ nəticə — Kanban niyyəti; "davam edəcəm" deyənə üç
   xəbərdarlıq yox, bitmə günü yalnız ödəniş linki gedir. Seçim yalnız CRM `renewalPlan` göndərəndə görünür (SLOT/FAMILY,
   bitməmiş) və avtomatik uzatma açıq olanda gizlənir. Saytdan seçəndə WhatsApp mesajı getmir.
-- **Netflix otaqları saytda uzadılmır** (2026-12-22, CRM açarı — /pricing → "honsell.site — qiymət və satış", default
+- **Netflix otaqları saytda uzadılmır** (2026-12-22, CRM açarı — /pricing → Netflix cədvəlinin altı, default
   bağlı; satış yalnız fərdidir): CRM ortaq Netflix otağını `blockedReason: "SALES_CLOSED"` + boş `options` ilə göndərir →
   kartda "Uzat" / ödəniş / avtomatik uzatma yoxdur, `BLOCKED_NOTE.SALES_CLOSED` + `/streaming/netflix` linki görünür,
   `renewalPlan` gəlmir. Avtomatik uzatma (balans / kart) onu `BLOCKED` sayır — pul tutulmur; quote 409 `NOT_RENEWABLE`.
