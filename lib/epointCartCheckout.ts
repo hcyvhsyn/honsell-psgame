@@ -22,6 +22,7 @@ import { SITE_URL } from "@/lib/site";
 import { stampOrderCode } from "@/lib/attribution";
 import { pushSpotifyOrdersToCrm } from "@/lib/crmSpotify";
 import { pushNetflixOrdersToCrm } from "@/lib/crmNetflix";
+import { notifyOwnerSale } from "@/lib/ownerSale";
 
 export const EPOINT_CART_PAYMENT_TYPE = "CHECKOUT_PAYMENT";
 
@@ -822,6 +823,29 @@ export async function finalizeEpointCartCheckout(
   // GÖZLƏMİR; funksiya throw etmir. ⚠️ Cüzdan yolunda da (checkout/route.ts) eyni çağırış var.
   void pushSpotifyOrdersToCrm(summary.serviceOrderIds);
   void pushNetflixOrdersToCrm(summary.serviceOrderIds);
+
+  // Sahibə WhatsApp. ⚠️ Cüzdan yolunda da (checkout/route.ts) eyni çağırış var.
+  const serviceFeeCents = meta.checkout.serviceFeeCents ?? 0;
+  const installment = meta.epoint?.installment as { months?: number; feeCents?: number } | undefined;
+  notifyOwnerSale({
+    key: meta.orderCode,
+    orderCode: meta.orderCode,
+    userId: payment.userId,
+    items: meta.checkout.lines.map((line) => ({
+      title: line.kind === "PRODUCT_GIFT" ? `🎁 ${line.title}` : line.title,
+      qty: line.qty,
+      amountCents: line.unitListCents * line.qty,
+    })),
+    totalCents: meta.checkout.totalCents + serviceFeeCents,
+    feeCents: serviceFeeCents,
+    discountCents: meta.checkout.discountCents,
+    paid: {
+      source: "EPOINT",
+      cardChargedCents: payment.amountAznCents,
+      toBalanceCents: summary.walletTopUpCents,
+      installment: installment?.months ? { months: installment.months, feeCents: installment.feeCents ?? 0 } : null,
+    },
+  });
 
   // Hədiyyə kodlarını alıcıya email ilə göndər (dostuna ötürməsi üçün).
   if (summary.productGifts.length > 0) {

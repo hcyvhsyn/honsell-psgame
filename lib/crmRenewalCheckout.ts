@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import type { EpointResultData } from "@/lib/epoint";
 import { crmRenewalExternalRef, pushCrmRenewalToCrm } from "@/lib/crmRenewals";
 import { sendAdminOrderNotification } from "@/lib/resend";
+import { notifyOwnerRenewal } from "@/lib/ownerSale";
 
 /**
  * /abunelik kart ödənişi: `Transaction` (type CHECKOUT_PAYMENT, metadata.flow = "crm-renewal").
@@ -123,6 +124,7 @@ export async function finalizeCrmRenewalPayment(
 
   // CRM-ə ötürmə cavabdan asılı deyil (Epoint callback-i gözlətmirik) — `next start` uzunömürlüdür.
   void pushCrmRenewalToCrm(order.id);
+  notifyOwnerRenewal(order.id);
 
   void (async () => {
     try {

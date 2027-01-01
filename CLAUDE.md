@@ -342,7 +342,7 @@ Header səbət düyməsi (`CartIndicator`) yalnız say göstərir — halqa/anim
 
 [lib/cartServiceFee.ts](lib/cartServiceFee.ts) → `CART_SERVICE_FEE_PCT` / `cartServiceFeeCents()` / `withServiceFeeCents()`
 (saf, client-safe). ⛔ **Müştəridən pul tutulan hər yol 3% əlavə edir** (sahibin qərarı) — yeni ödəniş yolu
-yazanda da əlavə et:
+yazanda da əlavə et (və sahibə bildirişi — aşağıda "Sahibə alış bildirişi"):
 
 | Yol | Harada |
 | --- | --- |
@@ -369,6 +369,25 @@ Səbət: haqq kupondan **sonrakı** səbət cəminin üstünə gəlir; taksitdə
   Haqq **əvvəlcədən** də göstərilir — [ServiceFeeNote](components/cart/ServiceFeeNote.tsx): oyun səhifəsinin qiymət kartı,
   PS Plus alış xülasəsi və `CartAddedToast` (əvvəl müştəri 23.04 ₼ görüb səbətdə birdən 23.73 ₼ ilə qarşılaşırdı).
 - Sifariş sətri, CRM-ə gedən qiymət, `Subscription.priceAznCents`, komissiya və cashback hər yolda **haqqsız** qiymətlədir.
+
+# Sahibə alış bildirişi — öz balansı, yoxsa Epoint (2027-01-01)
+
+Saytda kimsə nəsə alan / uzadan kimi sahibə WhatsApp gedir: kim, nə, cəmi və **nə qədəri müştərinin öz balansından, nə qədəri
+Epoint ilə** ödənilib. ⛔ **Müştəridən pul tutulan hər yol** ödənişdən sonra `notifyOwnerSale` (CRM abunəlik uzatmasında
+`notifyOwnerRenewal(orderId)`, CRM-ə ötürüləndən SONRA) çağırmalıdır — [lib/ownerSale.ts](lib/ownerSale.ts). Bağlı yollar: səbət
+(balans/referal [checkout/route.ts](app/api/cart/checkout/route.ts), kart [lib/epointCartCheckout.ts](lib/epointCartCheckout.ts)),
+uzatma (kart, balans, balans + kart, avtomatik), PS Plus / EA Play avto-yeniləmə, qutu, birbaşa alış endpoint-ləri, advent.
+Balans artırma alış deyil — bildiriş getmir; CRM uzatmayıb pul balansa qayıdıbsa da getmir.
+
+- **Mesajı CRM göndərir** (`POST /api/partner/store-sales` — nömrə CRM /vendor → Ayarlar-dadır, WhatsApp limitləri oradadır).
+  `lib/wasender.ts` ilə birbaşa göndərmə. Mətn CRM-dədir (`lib/store-sales/notice-text.ts`); sahələr
+  [lib/ownerSaleShared.ts](lib/ownerSaleShared.ts) (saf, `npm run test:ownersale`) — biri dəyişsə o biri də. CRM ƏVVƏL deploy olunur.
+- **Fonda işləyir, ödənişi gecikdirmir / sındırmır.** CRM cavabı mesaj gedəndən sonra verir; alınmasa ~1 saat ərzində təkrarlanır
+  (CRM deploy-u). Eyni `key` ikinci mesaj yaratmır. Növbə yaddaşdadır — bu müddətdə sayt restart olsa bildiriş itə bilər
+  (səbət sifarişinin e-poçtu onsuz da gedir).
+- **"Balans + kart" alışı balans ödənişi kimi tamamlanır** — kart hissəsi son 24 saatın hələ sayılmamış split `DEPOSIT`-lərindən
+  tapılır (`claimSplitDeposits` → `splitPurchaseParts`), deposit `metadata.usedFor` alır. Adi balans artırma isə "öz balansı"dır.
+- Lokal dev-də yalnız `OWNER_SALE_NOTICE=1` ilə (default CRM CANLIDIR — sınaq alışı sahibə mesaj göndərməsin).
 
 # Oyun qiyməti — pillələr + custom (2026-10)
 

@@ -27,3 +27,21 @@ export function splitTopUp(payableCents: number, balanceCents: number): SplitTop
   const topUpCents = Math.max(missing, EPOINT_MIN_CHARGE_AZN_CENTS);
   return { topUpCents, fromBalanceCents: balance, leftoverCents: topUpCents - missing };
 }
+
+/**
+ * "Balans + kart" alışında nə qədəri müştərinin ÖZ balansı, nə qədəri kart olub (sahibə alış bildirişi, lib/ownerSale.ts).
+ * Kart hissəsi əvvəl balansa yüklənir və alış balans ödənişi kimi tamamlanır — ona görə yalnız ödəniş üsuluna baxanda
+ * hamısı "balans" görünür. `deposits` — bu alış üçün kartla yüklənənlər, köhnədən yeniyə (birinci cəhd alınmayıbsa iki
+ * ola bilər: öz balansı birincidən ƏVVƏLKİ balansdır). null — kart hissəsi yoxdur.
+ */
+export function splitPurchaseParts(
+  payableCents: number,
+  deposits: { topUpCents: number; fromBalanceCents: number }[],
+): { balanceCents: number; cardCents: number; cardChargedCents: number } | null {
+  const cardChargedCents = deposits.reduce((sum, d) => sum + d.topUpCents, 0);
+  if (!(payableCents > 0) || !(cardChargedCents > 0)) return null;
+  const own = Math.max(0, Math.min(payableCents, deposits[0].fromBalanceCents));
+  const cardCents = Math.min(payableCents - own, cardChargedCents);
+  if (cardCents <= 0) return null;
+  return { balanceCents: payableCents - cardCents, cardCents, cardChargedCents };
+}

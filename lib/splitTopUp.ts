@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { createEpointCheckout, getEpointConfig } from "@/lib/epoint";
 import { CrmRenewalError, pushCrmRenewalToCrm, quoteCrmRenewal } from "@/lib/crmRenewals";
 import { chargeWalletForCrmRenewal } from "@/lib/abunelik/walletRenewal";
+import { notifyOwnerRenewal } from "@/lib/ownerSale";
 
 /**
  * Balans + kart (2026-12-23, lib/splitPayment.ts): kartla YALNIZ çatmayan hissə — o, müştərinin balansına yüklənir
@@ -181,6 +182,7 @@ export async function runDepositPurpose(depositId: string): Promise<void> {
     await writeState(depositId, "DONE", { orderId: r.orderId });
     const pushed = await pushCrmRenewalToCrm(r.orderId);
     if (!pushed.ok) console.error("[split-topup] CRM-ə ötürmə", r.orderId, pushed.error);
+    notifyOwnerRenewal(r.orderId);
   } catch (e) {
     console.error("[split-topup] məqsəd", depositId, e);
   }

@@ -15,6 +15,7 @@ import { splitTopUp } from "@/lib/splitPayment";
 import { createSplitTopUp } from "@/lib/splitTopUp";
 import { fmtManat } from "@/lib/format";
 import { consumeRateLimit } from "@/lib/rateLimit";
+import { notifyOwnerRenewal } from "@/lib/ownerSale";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -250,6 +251,7 @@ async function payFromWallet(input: {
   // CRM-ə çatmasa sifariş PENDING qalır (crmSyncError) — admin "CRM-ə yenidən göndər" ilə təkrarlayır, pul itmir.
   const pushed = await pushCrmRenewalToCrm(result.orderId);
   if (!pushed.ok) console.error("[abunelik:renew] wallet → CRM", result.orderId, pushed.error);
+  notifyOwnerRenewal(result.orderId);
   const [order, user] = await Promise.all([
     prisma.crmRenewalOrder.findUnique({
       where: { id: result.orderId },

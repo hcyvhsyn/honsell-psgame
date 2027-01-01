@@ -12,6 +12,7 @@ import {
 import { autoRenewDecision, pickAutoRenewMonths, type AutoRenewError } from "@/lib/abunelik/autoRenewShared";
 import { chargeWalletForCrmRenewal } from "@/lib/abunelik/walletRenewal";
 import { processCardRow, type CardStats } from "@/lib/abunelik/cardCharge";
+import { notifyOwnerRenewal } from "@/lib/ownerSale";
 
 export { CRM_RENEWAL_WALLET_TX_TYPE } from "@/lib/abunelik/walletRenewal";
 
@@ -167,4 +168,5 @@ async function processRow(row: Row, items: CrmSubscriptionItem[], stats: CrmAuto
   // Xəta olsa sifariş PENDING qalır — admin "CRM-ə yenidən göndər" ilə təkrarlayır (externalRef idempotentdir).
   const pushed = await pushCrmRenewalToCrm(order.id);
   if (!pushed.ok) stats.errors.push(`crm-push ${order.id}: ${pushed.error}`);
+  notifyOwnerRenewal(order.id);
 }

@@ -12,6 +12,7 @@ import {
   applyCashbackToBalance,
   getLifetimeSpendAznForLoyalty,
 } from "@/lib/loyaltyCashback";
+import { notifyOwnerSale } from "@/lib/ownerSale";
 
 export const runtime = "nodejs";
 
@@ -140,6 +141,16 @@ export async function POST(req: Request, { params }: { params: { id: string } })
     }
 
     return { purchase, commissionCents: 0, loyaltyCashbackCents, cashbackPct: loyalty.cashbackPct };
+  });
+
+  notifyOwnerSale({
+    key: orderCode,
+    orderCode,
+    userId: user.id,
+    items: [{ title: game.title, qty: 1, amountCents: priceCents }],
+    totalCents: debitCents,
+    feeCents: serviceFeeCents,
+    paid: { source: payTag },
   });
 
   let newWalletCents = user.walletBalance;

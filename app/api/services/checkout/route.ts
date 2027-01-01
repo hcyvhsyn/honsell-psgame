@@ -15,6 +15,8 @@ import {
   recordSuccessfulInvite,
 } from "@/lib/referralCycle";
 import { awardStreamingReferralCommission } from "@/lib/streamingReferral";
+import { notifyOwnerSale } from "@/lib/ownerSale";
+import { serviceProductTitle } from "@/lib/serviceProductTitle";
 
 export const runtime = "nodejs";
 
@@ -89,6 +91,17 @@ export async function POST(req: Request) {
       },
     });
   };
+
+  const notifyOwner = () =>
+    notifyOwnerSale({
+      key: orderCode,
+      orderCode,
+      userId: user.id,
+      items: [{ title: serviceProductTitle(sp) || sp.title, qty: 1, amountCents: price }],
+      totalCents: debitCents,
+      feeCents: serviceFeeCents,
+      paid: { source: payTag },
+    });
 
   // TRY_BALANCE -> instant fulfilment və ya gözləmə
   if (sp.type === "TRY_BALANCE") {
@@ -204,6 +217,7 @@ export async function POST(req: Request) {
         };
       });
 
+      notifyOwner();
       return NextResponse.json({
         ok: true,
         ...result,
@@ -255,6 +269,7 @@ export async function POST(req: Request) {
       }
     });
 
+    notifyOwner();
     return NextResponse.json({
       ok: true,
       orderCode,

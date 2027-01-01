@@ -83,6 +83,7 @@ import type { PromoCode } from "@/lib/generated/prisma/client";
 import { serviceProductTitle } from "@/lib/serviceProductTitle";
 import { loadStreamingAvailability } from "@/lib/crmStreamingStock";
 import { stockShortages } from "@/lib/streamingStockShared";
+import { notifyOwnerSale } from "@/lib/ownerSale";
 
 export const runtime = "nodejs";
 
@@ -1988,6 +1989,25 @@ export async function POST(req: Request) {
   const hasStreaming = lines.some((l) => l.kind === "STREAMING");
 
   const productGiftsIssued = result.productGiftsIssued ?? [];
+
+  // Sahibə WhatsApp: öz balansı / kart hissəsi. ⚠️ Kart yolunda da (lib/epointCartCheckout.ts) eyni çağırış var.
+  notifyOwnerSale({
+    key: result.orderCode,
+    orderCode: result.orderCode,
+    userId: user.id,
+    items: [
+      ...lines.map((l) => ({
+        title: l.kind === "GAME" ? l.game.title : serviceProductTitle(l.service) || l.service.title,
+        qty: l.qty,
+        amountCents: l.lineCents,
+      })),
+      ...productGiftsIssued.map((g) => ({ title: `🎁 ${g.title}`, qty: 1, amountCents: g.amountAznCents })),
+    ],
+    totalCents: payableCents,
+    feeCents: serviceFeeCents,
+    discountCents,
+    paid: { source: paymentSource === "referral" ? "REFERRAL" : "WALLET" },
+  });
 
   try {
     await sendAdminOrderNotification({

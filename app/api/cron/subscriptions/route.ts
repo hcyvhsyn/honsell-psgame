@@ -15,6 +15,8 @@ import {
 } from "@/lib/referralCycle";
 import { awardStreamingReferralCommission } from "@/lib/streamingReferral";
 import { runCrmAutoRenewals, type CrmAutoRenewStats } from "@/lib/abunelik/autoRenew";
+import { notifyOwnerSale } from "@/lib/ownerSale";
+import { serviceProductTitle } from "@/lib/serviceProductTitle";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -124,7 +126,7 @@ export async function GET(req: Request) {
       // Atomic: debit wallet, log transaction, extend subscription.
       const newExpiresAt = addMonthsClamped(sub.expiresAt, durationMonths);
 
-      await prisma.$transaction(async (ptx) => {
+      const renewalTxId = await prisma.$transaction(async (ptx) => {
         await ptx.user.update({
           where: { id: sub.userId },
           data: { walletBalance: { decrement: debitCents } },
@@ -197,6 +199,24 @@ export async function GET(req: Request) {
             lowBalanceSentAt: null,
           },
         });
+        return renewalTx.id;
+      });
+
+      notifyOwnerSale({
+        key: renewalTxId,
+        orderCode: null,
+        userId: sub.userId,
+        auto: true,
+        items: [
+          {
+            title: `${serviceProductTitle(sub.serviceProduct) || sub.serviceProduct.title} — ${durationMonths} ay uzatma`,
+            qty: 1,
+            amountCents: renewalCost,
+          },
+        ],
+        totalCents: debitCents,
+        feeCents: serviceFeeCents,
+        paid: { source: "WALLET" },
       });
 
       await sendSubscriptionRenewedEmail({

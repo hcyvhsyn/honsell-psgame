@@ -1,6 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import { refundCrmRenewalToWallet } from "@/lib/crmRenewalRefund";
+import type { OwnerSalePayload } from "@/lib/ownerSaleShared";
 
 /**
  * /abunelik — CRM (crm.honsell.site) müştəri abunəlikləri və saytdan yeniləmə.
@@ -12,6 +13,7 @@ import { refundCrmRenewalToWallet } from "@/lib/crmRenewalRefund";
  *   POST {CRM}/api/partner/renewal-intent                  → "Bitişdə nə edək?" seçimi (SLOT / FAMILY)
  *   POST {CRM}/api/partner/store-auto-renew                → balansdan avtomatik uzatma açıq/bağlı (CRM bitiş sualını atlayır)
  *   GET  {CRM}/api/partner/netflix-codes?phone=            → Netflix otağına son 15 dəq. gələn kodlar (NetflixCodesBox)
+ *   POST {CRM}/api/partner/store-sales                     → sahibə alış bildirişi (WhatsApp, lib/ownerSale.ts)
  *   GET  {CRM}/api/partner/streaming-stock                 → streaming planlarının stoku = CRM boş slotları
  *
  * Env: CRM_API_URL, CRM_PARTNER_API_KEY (Netflix/Spotify ilə eyni). Qiymət YALNIZ CRM-dən gəlir — klientin
@@ -19,6 +21,8 @@ import { refundCrmRenewalToWallet } from "@/lib/crmRenewalRefund";
  */
 
 const CRM_TIMEOUT_MS = 8000;
+/** CRM cavabı mesaj gedəndən sonra verir, WhatsApp limitləri isə növbədəkiləri uzadır */
+const STORE_SALE_TIMEOUT_MS = 75_000;
 
 export type CrmRenewalOption = { months: number; priceAzn: number; newEndDate: string };
 export type CrmSubscriptionItem = {
@@ -99,7 +103,7 @@ export function isCrmConfigured(): boolean {
   return crmConfig() != null;
 }
 
-async function crmFetch<T>(path: string, init?: { method?: "GET" | "POST"; body?: unknown }): Promise<T> {
+async function crmFetch<T>(path: string, init?: { method?: "GET" | "POST"; body?: unknown; timeoutMs?: number }): Promise<T> {
   const cfg = crmConfig();
   if (!cfg) throw new CrmRenewalError("CRM inteqrasiyası qurulmayıb", 503);
   let res: Response;
@@ -109,7 +113,7 @@ async function crmFetch<T>(path: string, init?: { method?: "GET" | "POST"; body?
       headers: { "x-api-key": cfg.key, ...(init?.body ? { "Content-Type": "application/json" } : {}) },
       body: init?.body ? JSON.stringify(init.body) : undefined,
       cache: "no-store",
-      signal: AbortSignal.timeout(CRM_TIMEOUT_MS),
+      signal: AbortSignal.timeout(init?.timeoutMs ?? CRM_TIMEOUT_MS),
     });
   } catch (e) {
     throw new CrmRenewalError(e instanceof Error ? `CRM-ə qoşulmaq olmadı: ${e.message}` : "Şəbəkə xətası", 502);
@@ -201,6 +205,15 @@ export async function pushStoreAutoRenewFlag(input: { phone: string; ref: string
   } catch (e) {
     console.error("[crm] avtomatik uzatma bayrağı göndərilmədi", input.ref, e instanceof Error ? e.message : e);
   }
+}
+
+/** Alış bildirişi (fonda, `lib/ownerSale.ts` çağırır). Eyni `key` CRM-də ikinci mesaj yaratmır. Alınmasa throw edir. */
+export function pushStoreSaleToCrm(payload: OwnerSalePayload) {
+  return crmFetch<{ ok: true; duplicate: boolean }>("/api/partner/store-sales", {
+    method: "POST",
+    body: payload,
+    timeoutMs: STORE_SALE_TIMEOUT_MS,
+  });
 }
 
 export const CRM_RENEWAL_REF_PREFIX = "store:renewal:";

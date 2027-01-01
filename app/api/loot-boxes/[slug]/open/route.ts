@@ -4,6 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { consumeRateLimit } from "@/lib/rateLimit";
 import { openLootBox, LootBoxError } from "@/lib/lootBoxes";
+import { cartServiceFeeCents } from "@/lib/cartServiceFee";
+import { notifyOwnerSale } from "@/lib/ownerSale";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -58,6 +60,16 @@ export async function POST(_req: Request, { params }: { params: { slug: string }
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         const result = await openLootBox({ userId: user.id, box });
+        const feeCents = cartServiceFeeCents(result.pricePaidCents);
+        notifyOwnerSale({
+          key: result.orderCode,
+          orderCode: result.orderCode,
+          userId: user.id,
+          items: [{ title: `Qutu: ${box.title} (çıxdı: ${result.prize.title})`, qty: 1, amountCents: result.pricePaidCents }],
+          totalCents: result.pricePaidCents + feeCents,
+          feeCents,
+          paid: { source: "WALLET" },
+        });
         return NextResponse.json({ ok: true, ...result });
       } catch (err) {
         if (err instanceof LootBoxError && err.code === "TICKET_CONCURRENT_DRAW") {

@@ -4,6 +4,7 @@ import type { EpointResultData } from "@/lib/epoint";
 import { EPOINT_CART_PAYMENT_TYPE } from "@/lib/epointCartCheckout";
 import { EPOINT_MIN_CHARGE_AZN_CENTS } from "@/lib/cartLimits";
 import { sendAdminOrderNotification } from "@/lib/resend";
+import { notifyOwnerSale } from "@/lib/ownerSale";
 import { adventExpiresAt, type AdventDraft } from "@/lib/adventShared";
 import {
   insertAdventCalendar,
@@ -202,6 +203,22 @@ export async function notifyAdminAdventPurchase(
       }),
     ]);
     if (!cal) return;
+    // `chargedCents` kartda 5 ₼ minimumunu da daşıyır — alışın özü qutular + haqqdır
+    const totalCents = cal.boxes.reduce((sum, b) => sum + b.priceAznCents, 0) + cal.serviceFeeCents;
+    notifyOwnerSale({
+      key: orderCode,
+      orderCode,
+      userId,
+      items: cal.boxes
+        .filter((b) => b.kind !== "MESSAGE")
+        .map((b) => ({ title: `Advent #${b.position} ${b.titleSnap}`, qty: 1, amountCents: b.priceAznCents })),
+      totalCents,
+      feeCents: cal.serviceFeeCents,
+      paid:
+        paymentSource === "epoint"
+          ? { source: "EPOINT", cardChargedCents: cal.chargedCents, toBalanceCents: Math.max(0, cal.chargedCents - totalCents) }
+          : { source: "WALLET" },
+    });
     await sendAdminOrderNotification({
       orderCode,
       userEmail: user?.email ?? "—",
